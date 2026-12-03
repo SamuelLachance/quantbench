@@ -2615,6 +2615,34 @@ def test_la_validation_refuse_de_mesurer_sans_les_radiees():
         "la garde arrive apres l'ecriture : le fichier biaise serait quand meme publie"
 
 
+def test_la_mesure_des_reperes_refuse_un_fournisseur_vide(tmp_path, monkeypatch):
+    """Une mesure sans societe n'est pas une mesure.
+
+    Le 1er novembre, le fournisseur a renvoye zero societe : build_industry_stats a
+    ecrit un fichier vide (aucune industrie, repere global absent), et ce sont trois
+    invariants sans rapport avec la cause qui ont refuse la publication. La garde doit
+    echouer AVANT d'ecrire, dans les deux cas : screener vide, ou societes listees mais
+    aucune mesurable (transport en panne).
+    """
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import build_industry_stats as bis
+
+    cible = tmp_path / "industry_stats.json"
+    monkeypatch.setattr(bis, "OUT", str(cible))
+
+    monkeypatch.setattr(bis.fmp, "screener", lambda exchanges: {})
+    with pytest.raises(SystemExit):
+        bis.main(par_groupe=40)
+    assert not cible.exists(), "un screener vide a ecrit un fichier de repères"
+
+    monkeypatch.setattr(bis.fmp, "screener", lambda exchanges: {
+        "AAA": {"industry": "Industrie test", "sector": "Industrials", "market_cap": 1.0}})
+    monkeypatch.setattr(bis, "mesure", lambda sym, sr: None)
+    with pytest.raises(SystemExit):
+        bis.main(par_groupe=40)
+    assert not cible.exists(), "aucune societe mesuree : le fichier vide a ete ecrit"
+
+
 def test_le_resume_publie_porte_bien_la_correction_du_survivant():
     """Le fichier deploye doit prouver, par lui-meme, qu'il a ete mesure avec les
     radiees. Un resume a zero radiee est un resume a jeter."""

@@ -137,6 +137,18 @@ def main(par_groupe=40):
             if i % 400 == 0:
                 print(f"  {i}/{len(ech)}")
 
+    # GARDE : une mesure vide n'est pas une mesure. Le 1er novembre, le fournisseur a
+    # renvoye zero societe : le script a ecrit un fichier sans industrie ni repere
+    # global, et ce sont trois invariants SANS RAPPORT avec la cause qui ont refuse la
+    # publication, au lieu de la panne elle-meme. On echoue ici, avec la vraie raison,
+    # et on n'ecrit rien.
+    if not uni:
+        raise SystemExit("ECHEC : le fournisseur n'a renvoye AUCUNE societe (screener vide).\n"
+                         "  Rien n'est ecrit ; relancer plus tard.")
+    if not res:
+        raise SystemExit(f"ECHEC : aucune des {len(ech)} societes echantillonnees n'a pu "
+                         "etre mesuree.\n  Rien n'est ecrit ; relancer plus tard.")
+
     industries, secteurs = {}, {}
     for ind in sorted({r.get("industrie") for r in res if r.get("industrie")}):
         g = [r for r in res if r.get("industrie") == ind]
