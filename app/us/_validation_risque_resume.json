@@ -1,223 +1,223 @@
 {
- "instantane": "2024-08-02",
+ "instantane": "2024-12-03",
  "horizon_mois": 24,
  "seuil_effondrement": -0.7,
- "n": 1596,
- "radiees": 339,
+ "n": 1392,
+ "radiees": 293,
  "par_famille": [
   {
    "grade": "A",
-   "n": 286,
-   "taux": 0.13286713286713286,
-   "ic_bas": 0.09835381339673727,
-   "ic_haut": 0.17711251027798713,
-   "rendement_median": 0.10872495972590668,
-   "creux_median": -0.16301602894245465,
-   "cap_mediane": 3.441754065
+   "n": 243,
+   "taux": 0.14814814814814814,
+   "ic_bas": 0.10896932452256822,
+   "ic_haut": 0.19827872442866198,
+   "rendement_median": 0.07526881720430123,
+   "creux_median": -0.20156939676311914,
+   "cap_mediane": 4.09904565
   },
   {
    "grade": "B",
-   "n": 376,
-   "taux": 0.19946808510638298,
-   "ic_bas": 0.16220622963186795,
-   "ic_haut": 0.24280891352254166,
-   "rendement_median": 0.18457388145043097,
-   "creux_median": -0.17592796295822566,
-   "cap_mediane": 1.03358221
+   "n": 333,
+   "taux": 0.2222222222222222,
+   "ic_bas": 0.1808791978090441,
+   "ic_haut": 0.26990122836159514,
+   "rendement_median": 0.06035767511177359,
+   "creux_median": -0.24013722126929682,
+   "cap_mediane": 1.13511875189
   },
   {
    "grade": "C",
-   "n": 293,
-   "taux": 0.33447098976109213,
-   "ic_bas": 0.28289739702945277,
-   "ic_haut": 0.39032899711476426,
-   "rendement_median": -0.06964358869315856,
-   "creux_median": -0.28404099560761353,
-   "cap_mediane": 0.17080850625
+   "n": 241,
+   "taux": 0.4024896265560166,
+   "ic_bas": 0.34257292981251514,
+   "ic_haut": 0.46546622693209033,
+   "rendement_median": -0.42982456140350866,
+   "creux_median": -0.3486761710794297,
+   "cap_mediane": 0.1684623
   },
   {
    "grade": "D",
-   "n": 538,
-   "taux": 0.4275092936802974,
-   "ic_bas": 0.38636413852691287,
-   "ic_haut": 0.46968235181269935,
-   "rendement_median": -0.4812051282051282,
-   "creux_median": -0.5817886178861789,
-   "cap_mediane": 0.01298882513125
+   "n": 486,
+   "taux": 0.43209876543209874,
+   "ic_bas": 0.38875921056160867,
+   "ic_haut": 0.47650335594968796,
+   "rendement_median": -0.5166312385856711,
+   "creux_median": -0.6285567247660451,
+   "cap_mediane": 0.010253719727799999
   },
   {
    "grade": "F",
-   "n": 103,
-   "taux": 0.5145631067961165,
-   "ic_bas": 0.41926787342306515,
-   "ic_haut": 0.6088110770980802,
-   "rendement_median": -0.8,
+   "n": 89,
+   "taux": 0.4943820224719101,
+   "ic_bas": 0.39291271906748554,
+   "ic_haut": 0.5963162472579548,
+   "rendement_median": -0.680255795363709,
    "creux_median": -0.9,
-   "cap_mediane": 6.0042e-05
+   "cap_mediane": 0.0004824577213
   }
  ],
  "dimensions": [
   {
-   "dimension": "d2",
-   "nom": "Autonomie de trésorerie",
-   "auc": 0.642193103659029,
-   "ecart_type": 0.015947178803918303,
-   "ecarts_types_au_hasard": 8.916505258227334,
-   "couverture": 0.9072681704260651,
-   "verdict": "porte du signal"
-  },
-  {
    "dimension": "d1",
    "nom": "Solvabilité",
-   "auc": 0.6399480625583567,
-   "ecart_type": 0.01772189565280108,
-   "ecarts_types_au_hasard": 7.896901398143423,
-   "couverture": 0.8220551378446115,
+   "auc": 0.6429501351019405,
+   "ecart_type": 0.01814080755238708,
+   "ecarts_types_au_hasard": 7.880031508472195,
+   "couverture": 0.8326149425287356,
    "verdict": "porte du signal"
   },
   {
-   "dimension": "d3",
-   "nom": "Rentabilité de cycle",
-   "auc": 0.6246397194640564,
-   "ecart_type": 0.015610736466206398,
-   "ecarts_types_au_hasard": 7.984230579631672,
-   "couverture": 0.9912280701754386,
+   "dimension": "d2",
+   "nom": "Autonomie de trésorerie",
+   "auc": 0.6319093078116972,
+   "ecart_type": 0.01669392452121191,
+   "ecarts_types_au_hasard": 7.901635570718462,
+   "couverture": 0.9224137931034483,
    "verdict": "porte du signal"
   },
   {
    "dimension": "d4",
    "nom": "Volatilité d'exploitation",
-   "auc": 0.6118345009300726,
-   "ecart_type": 0.019961523682990673,
-   "ecarts_types_au_hasard": 5.60250323102176,
-   "couverture": 0.7142857142857143,
+   "auc": 0.6276171326439423,
+   "ecart_type": 0.019796675110588902,
+   "ecarts_types_au_hasard": 6.446392231576405,
+   "couverture": 0.7471264367816092,
    "verdict": "porte du signal"
   },
   {
-   "dimension": "d6",
-   "nom": "Liquidité de sortie",
-   "auc": 0.590233576454049,
-   "ecart_type": 0.017694088731011044,
-   "ecarts_types_au_hasard": 5.099645301083159,
-   "couverture": 0.7324561403508771,
+   "dimension": "d3",
+   "nom": "Rentabilité de cycle",
+   "auc": 0.6167908594138103,
+   "ecart_type": 0.016483086271788034,
+   "ecarts_types_au_hasard": 7.085497065783493,
+   "couverture": 0.9813218390804598,
    "verdict": "porte du signal"
   },
   {
    "dimension": "d5",
    "nom": "Dilution",
-   "auc": 0.5875111890336374,
-   "ecart_type": 0.015711051958651374,
-   "ecarts_types_au_hasard": 5.570040075225448,
-   "couverture": 0.9968671679197995,
+   "auc": 0.6051629694005699,
+   "ecart_type": 0.016378254052494573,
+   "ecarts_types_au_hasard": 6.420890106082616,
+   "couverture": 1.0,
    "verdict": "porte du signal"
   },
   {
    "dimension": "d8",
    "nom": "Mur de refinancement",
-   "auc": 0.5618850893113,
-   "ecart_type": 0.01573132825050288,
-   "ecarts_types_au_hasard": 3.9338756604561804,
+   "auc": 0.5442495299295652,
+   "ecart_type": 0.01652972741008243,
+   "ecarts_types_au_hasard": 2.6769667056079145,
    "couverture": 1.0,
    "verdict": "signal faible"
   },
   {
    "dimension": "d7",
    "nom": "Confiance dans la donnée",
-   "auc": 0.5006916023130561,
-   "ecart_type": 0.01563807444618671,
-   "ecarts_types_au_hasard": 0.04422554166985304,
+   "auc": 0.5198967359520587,
+   "ecart_type": 0.016503469773402883,
+   "ecarts_types_au_hasard": 1.2056092582497036,
    "couverture": 1.0,
+   "verdict": "indistinguable du hasard"
+  },
+  {
+   "dimension": "d6",
+   "nom": "Liquidité de sortie",
+   "auc": 0.5120670391061453,
+   "ecart_type": 0.019178603825521424,
+   "ecarts_types_au_hasard": 0.6291927825365142,
+   "couverture": 0.7061781609195402,
    "verdict": "indistinguable du hasard"
   }
  ],
- "auc_note": 0.6728151612452883,
+ "auc_note": 0.6550684893206055,
  "valorisation": {
   "paquets": [
    {
     "paquet": 1,
-    "n": 223,
-    "upside_min": -0.9999771980676329,
-    "upside_max": -0.819952873853404,
-    "rendement_median": -0.33920704845814975,
-    "creux_median": -0.2730496453900709,
-    "taux_effondrement": 0.3901345291479821,
-    "ic_bas": 0.32849048505085654,
-    "ic_haut": 0.45549975307125157
+    "n": 190,
+    "upside_min": -0.9999975,
+    "upside_max": -0.8227588235294118,
+    "rendement_median": -0.3521360731193461,
+    "creux_median": -0.3705940989491022,
+    "taux_effondrement": 0.3894736842105263,
+    "ic_bas": 0.32298182496894434,
+    "ic_haut": 0.4603464182977227
    },
    {
     "paquet": 2,
-    "n": 223,
-    "upside_min": -0.8152734778121775,
-    "upside_max": -0.5553618134263296,
-    "rendement_median": -0.08612975391498878,
-    "creux_median": -0.23548387096774193,
-    "taux_effondrement": 0.3273542600896861,
-    "ic_bas": 0.26914244929775366,
-    "ic_haut": 0.39141363917984484
+    "n": 190,
+    "upside_min": -0.8224007299270073,
+    "upside_max": -0.5785368477676169,
+    "rendement_median": -0.14866209641751438,
+    "creux_median": -0.2370868446283494,
+    "taux_effondrement": 0.28421052631578947,
+    "ic_bas": 0.22484739434515574,
+    "ic_haut": 0.35212679488976584
    },
    {
     "paquet": 3,
-    "n": 223,
-    "upside_min": -0.5550281553398059,
-    "upside_max": -0.2258455733728607,
-    "rendement_median": 0.09732777641578805,
-    "creux_median": -0.18546365914786966,
-    "taux_effondrement": 0.18834080717488788,
-    "ic_bas": 0.14246500561308062,
-    "ic_haut": 0.24477260865167505
+    "n": 190,
+    "upside_min": -0.5782722222222222,
+    "upside_max": -0.2589492753623188,
+    "rendement_median": 0.026687676665778093,
+    "creux_median": -0.21810810810810816,
+    "taux_effondrement": 0.18421052631578946,
+    "ic_bas": 0.1355381097568369,
+    "ic_haut": 0.24539972814792654
    },
    {
     "paquet": 4,
-    "n": 223,
-    "upside_min": -0.22543352601156064,
-    "upside_max": 0.44677661169415295,
-    "rendement_median": 0.3127147766323022,
-    "creux_median": -0.11840796019900512,
-    "taux_effondrement": 0.13004484304932734,
-    "ic_bas": 0.09209264893643115,
-    "ic_haut": 0.1805275406584227
+    "n": 190,
+    "upside_min": -0.25598802395209586,
+    "upside_max": 0.35833333333333317,
+    "rendement_median": 0.09792282367997851,
+    "creux_median": -0.18767857142857142,
+    "taux_effondrement": 0.24210526315789474,
+    "ic_bas": 0.18669704684414518,
+    "ic_haut": 0.3077355207780783
    },
    {
     "paquet": 5,
-    "n": 226,
-    "upside_min": 0.4499707431246345,
-    "upside_max": 17399.0,
-    "rendement_median": 0.19819413092550786,
-    "creux_median": -0.23757777415452375,
-    "taux_effondrement": 0.2168141592920354,
-    "ic_bas": 0.16806318311936697,
-    "ic_haut": 0.27503153950699827
+    "n": 191,
+    "upside_min": 0.3591125563925932,
+    "upside_max": 128049.00320125007,
+    "rendement_median": 0.0,
+    "creux_median": -0.2607484076433121,
+    "taux_effondrement": 0.2774869109947644,
+    "ic_bas": 0.21884891656154254,
+    "ic_haut": 0.34489927684274063
    }
   ],
-  "spearman": 0.8999999999999998,
-  "auc_upside": 0.6136181079809653
+  "spearman": 0.6999999999999998,
+  "auc_upside": 0.5941707209199469
  },
  "spearman_familles": 0.9999999999999998,
  "spearman_creux": 0.9999999999999998,
- "p_F_contre_A": 4.440892098500626e-15,
- "ecart_F_moins_A": 0.38169597392898363,
+ "p_F_contre_A": 6.395639573497647e-11,
+ "ecart_F_moins_A": 0.34623387432376196,
  "par_taille": [
   {
    "paquet": 1,
-   "cap_min": 2.68593e-11,
-   "cap_max": 0.0277652017053,
-   "n": 532,
-   "spearman": 0.5999999999999999
+   "cap_min": 1.2399999628000001e-11,
+   "cap_max": 0.018586387285999997,
+   "n": 464,
+   "spearman": 0.09999999999999998
   },
   {
    "paquet": 2,
-   "cap_min": 0.0277652017053,
-   "cap_max": 1.0687797993600001,
-   "n": 532,
+   "cap_min": 0.018964603647999997,
+   "cap_max": 1.09484846823,
+   "n": 464,
    "spearman": 0.9999999999999998
   },
   {
    "paquet": 3,
-   "cap_min": 1.09815156,
-   "cap_max": 1733.7231,
-   "n": 532,
-   "spearman": 0.9999999999999998
+   "cap_min": 1.09602176,
+   "cap_max": 744.56838,
+   "n": 464,
+   "spearman": 0.7999999999999998
   }
  ],
- "genere": "2026-08-02"
+ "genere": "2026-12-03"
 }
