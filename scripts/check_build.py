@@ -84,8 +84,10 @@ PANIER = {
     "V": "standard", "MA": "standard",          # reseaux de paiement, PAS des banques
 }
 # Titres qui ne sont PAS des actions ordinaires : ils doivent rester absents.
+# OTLC retire : le ticker designe aujourd'hui Oncotelic Therapeutics, Inc., une action
+# ordinaire OTC (profil fournisseur, build du 2026-12-03). L'entree datait d'avant.
 INTERDITS = ["TD-PFA.TO", "ENB-PFA.TO", "EMP", "ENJ", "KKRS", "TVE", "TVC",
-             "SBNY", "OTLC", "FITB-PM"]
+             "SBNY", "FITB-PM"]
 
 
 def main(strict=True):

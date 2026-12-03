@@ -158,7 +158,11 @@ def _modalites(fund, F, motifs, mesures, seuil_base=None, reg=None):
     # passif — et toute grande societe serait plafonnee. Une liquidation ne se pose
     # que pour une societe qui NE GENERE PAS de tresorerie ; celle qui encaisse n'est
     # pas liquidee, quelle que soit la decote theorique sur son actif.
-    if valeur_de_liquidation(fund) <= 0 and not genere:
+    # UNE BANQUE N'EST PAS LIQUIDEE NON PLUS : ses depots sont sa matiere premiere, et
+    # les comparer a l'actif realisable n'a pas de sens. La route financiere ne liquide
+    # jamais. JPM ressortait D+ de ce seul plafond, et le controle qualite la prenait
+    # pour une dimension cassee.
+    if reg != "financiere" and valeur_de_liquidation(fund) <= 0 and not genere:
         out.append("passif_non_couvert")
     if be is not None and be <= 0 and not genere:
         out.append("fonds_propres_absorbes")

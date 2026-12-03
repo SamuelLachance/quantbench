@@ -1537,6 +1537,19 @@ def test_le_plafond_de_liquidation_n_atteint_pas_une_societe_qui_encaisse():
     assert "passif_non_couvert" in _modalites(exsangue, etats(), [], {})
 
 
+def test_une_banque_n_est_pas_liquidee_sur_ses_depots():
+    """JPM ressortait D+ : le plafond de liquidation rangeait sa note parmi les
+    passifs non couverts. Pour une banque, les depots SONT la matiere premiere ; les
+    comparer a l'actif realisable n'a pas de sens, et la route financiere ne liquide
+    jamais. Le plafond reste en vigueur pour les societes qui ne sont pas des banques.
+    """
+    from quantbench.risk.score import _modalites
+    banque = societe(total_assets=120.0, total_liab=110.0, total_equity=10.0,
+                     book_equity=10.0, cash=5.0, cfo=-1.0, capex=0.0)
+    assert "passif_non_couvert" not in _modalites(banque, etats(), [], {}, reg="financiere")
+    assert "passif_non_couvert" in _modalites(banque, etats(), [], {}, reg="exploitante")
+
+
 # --------------------------------------------------------------------------- #
 # 30. FORENSIQUE — le verdict se calcule avec la formule, jamais a cote
 # --------------------------------------------------------------------------- #
