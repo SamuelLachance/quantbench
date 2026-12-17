@@ -1,7 +1,6 @@
-name: Test du fournisseur libre (temporaire)
+name: Diagnostic du fournisseur libre (temporaire)
 
-# Essai sur la branche de migration : un 50e de l'univers, sans publication sur Pages.
-# A supprimer une fois la migration fusionnee.
+# Diagnostic sur la branche de migration. A supprimer une fois la migration fusionnee.
 on:
   push:
     branches: [feat/migration-sources-libres]
@@ -11,9 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  essai:
+  diagnostic:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
@@ -22,20 +21,8 @@ jobs:
           cache: pip
       - name: Dependances
         run: pip install -r requirements.txt
-      - name: Un 50e de l'univers, fournisseur libre
+      - name: Diagnostic Yahoo depuis le runner
         env:
-          QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"
-        run: python scripts/build_site_fmp.py --exchanges NASDAQ,NYSE,TSX,TSXV --shard 0/50 --workers 12
-      - name: Bilan
-        run: |
-          echo "fichiers produits : $(find app/us -maxdepth 1 -name '*.json' | wc -l)"
-          echo "rejets (extrait) :"
-          find app/us -maxdepth 1 -name '*.json' | head -3
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
-        with:
-          name: test-libre
-          path: app/us/
-          retention-days: 2
-          if-no-files-found: warn
+        run: python scripts/diagnostic_libre.py
