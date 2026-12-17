@@ -11,13 +11,13 @@ Aucun nombre de la notation n'est pose a la main. Ce script produit
   poids            ponderation des dimensions
 
 POPULATION DE REFERENCE. Les quantiles ne sont pas mesures sur l'univers entier mais
-sur les societes dont les comptes sont RENSEIGNES ET COHERENTS : au moins six
-exercices, aucune reparation appliquee, identite du bilan respectee. Calibrer sur
+sur les societes dont les comptes sont RENSEIGNES ET COHERENTS : au moins quatre
+exercices (la profondeur de la source), aucune reparation appliquee, identite du bilan respectee. Calibrer sur
 l'univers entier — majoritairement de gre a gre, dont une moitie ne couvre pas ses
 interets — ferait glisser toute l'echelle vers le bas et rendrait A+ atteignable en
 etant simplement moins mauvais que des coquilles.
 
-Usage : FMP_API_KEY=... python scripts/build_risk_stats.py [--limite 4000]
+Usage : python scripts/build_risk_stats.py [--limite 4000]
 """
 
 import argparse
@@ -45,26 +45,28 @@ CENTILES = 100
 # n'est pas un seuil d'opinion : en dessous, l'intervalle de confiance des centiles
 # est plus large que l'ecart entre deux grades, la grille ne separerait donc rien.
 N_MIN_GRILLE = 40
-# Exercices exiges pour entrer dans la population de reference.
-EXERCICES_MIN = 6
+# Exercices exiges pour entrer dans la population de reference. Quatre, parce que la
+# source gratuite n'en publie pas davantage hors depots SEC : en exiger six ne
+# retiendrait que des societes americaines et calerait sur elles la note des autres.
+EXERCICES_MIN = 4
 
 
 def collecter(sym, uni):
     try:
-        e = fmp.statements(sym, limit=10)
+        # EXACTEMENT les donnees du build : memes exercices, meme pays, meme beta.
+        e = fmp.statements(sym)
+        if not e["income"]:
+            return None
+        sr = fmp.completer_screener(uni[sym], fmp.profile(sym))
         F = fmp.financials_from_fmp(e)
-        f = fmp.fundamentals_from_fmp(sym, uni[sym], e, {})
+        f = fmp.fundamentals_from_fmp(sym, sr, e, {})
         if not f or not f.get("price"):
             return None
         f["exchange"] = uni[sym].get("exchange")
-        # Volume echange : un appel de plus par titre, mais c'est la seule mesure
-        # directe de LIQUIDITE, et la regression du volume sur la taille ne peut se
-        # calibrer sans lui.
-        try:
-            f["volume_dollars_median"] = fmp.volume_dollars_median(
-                fmp.history_ohlcv(sym, days=90))
-        except Exception:                              # noqa: BLE001
-            f["volume_dollars_median"] = None
+        # Volume moyen de l'univers, comme dans le build : calibrer la liquidite sur
+        # une autre grandeur que celle qui sera classee fausserait tous les rangs.
+        vol, prix = sr.get("volume_moyen"), sr.get("price")
+        f["volume_dollars_median"] = vol * prix if vol is not None and prix else None
         motifs = valider(f, F, e)
         reparations = reparer(sym, f, F, e, motifs) if motifs else []
         if reparations:
@@ -112,7 +114,7 @@ def regression(points):
 
 
 def main(limite):
-    uni = fmp.screener(["NASDAQ", "NYSE", "TSX", "TSXV", "OTC"])
+    uni = fmp.screener(["NASDAQ", "NYSE", "AMEX", "CBOE", "TSX", "TSXV", "OTC"])
     syms = sorted(uni)
     random.seed(20260730)
     if limite and limite < len(syms):
