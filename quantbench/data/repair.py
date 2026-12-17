@@ -22,7 +22,7 @@ corrige et par quel moyen, pour que rien ne soit fait dans le dos du lecteur.
 
 from __future__ import annotations
 
-from . import fmp
+from . import fmp, libre
 
 
 def _champ_imputable(fund, F):
@@ -92,8 +92,8 @@ def _ttm_depuis_trimestres(symbol):
     """Douze derniers mois reconstitues a partir des comptes trimestriels, quand
     le dernier exercice annuel est perime."""
     try:
-        inc = fmp._json(f"income-statement?symbol={symbol}&period=quarter&limit=4")
-        bal = fmp._json(f"balance-sheet-statement?symbol={symbol}&period=quarter&limit=1")
+        lus = libre.trimestres(symbol)
+        inc, bal = [i for i, _ in lus], [b for _, b in lus[:1]]
     except Exception:
         return None
     if not inc or len(inc) < 4 or not bal:
@@ -126,9 +126,8 @@ def _taux_via_pivot(devise):
         return None
     c = devise.upper()
     try:
-        j = fmp._json(f"quote?symbol={c}EUR")
-        p = fmp._num(j[0].get("price")) if j else None
-        eur = fmp.fx_to_usd("EUR")
+        p = libre._market.latest_price(f"{c}EUR=X")
+        eur = libre.fx_to_usd("EUR")
         if p and p > 0 and eur:
             return p * eur
     except Exception:

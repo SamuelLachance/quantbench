@@ -39,12 +39,14 @@ _SUFFIXE = {"TSX": ".TO", "TSXV": ".V"}
 
 # Champs FMP -> libelles Yahoo possibles, par ordre de preference.
 _MAP_INC = {
-    "revenue": ("Total Revenue", "Operating Revenue"),
+    "revenue": ("Total Revenue",),
+    "_revenu_exploitation": ("Operating Revenue",),
+    "incomeTaxExpense": ("Tax Provision",),
     "costOfRevenue": ("Cost Of Revenue",),
     "grossProfit": ("Gross Profit",),
     "operatingIncome": ("Operating Income", "EBIT"),
     "sellingGeneralAndAdministrativeExpenses": (
-        "Selling General And Administration", "Selling General And Administrative"),
+        "Selling General And Administration",),
     "netIncome": ("Net Income", "Net Income Common Stockholders"),
     "weightedAverageShsOutDil": ("Diluted Average Shares",),
     "weightedAverageShsOut": ("Basic Average Shares",),
@@ -62,23 +64,25 @@ _MAP_BAL = {
     "longTermDebt": ("Long Term Debt",),
     "retainedEarnings": ("Retained Earnings",),
     "totalStockholdersEquity": ("Stockholders Equity", "Common Stock Equity"),
-    "totalLiabilities": ("Total Liabilities Net Minority Interest", "Total Liabilities"),
+    "totalLiabilities": ("Total Liabilities Net Minority Interest",),
     "preferredStock": ("Preferred Stock",),
     "minorityInterest": ("Minority Interest",),
     "cashAndShortTermInvestments": ("Cash Cash Equivalents And Short Term Investments",),
     "cashAndCashEquivalents": ("Cash And Cash Equivalents", "Cash Financial"),
     "goodwill": ("Goodwill",),
-    "intangibleAssets": ("Other Intangible Assets", "Intangible Assets"),
+    "intangibleAssets": ("Other Intangible Assets",),
     "goodwillAndIntangibleAssets": ("Goodwill And Other Intangible Assets",),
     "ordinarySharesOutstanding": ("Ordinary Shares Number", "Share Issued"),
     # Dette exigible a douze mois (mur de refinancement, d8). La part de location
     # financiere courante est lue separement, comme dans le format d'origine.
     "shortTermDebt": ("Current Debt",),
+    "_dette_et_location_courantes": ("Current Debt And Capital Lease Obligation",),
     "capitalLeaseObligationsCurrent": ("Current Capital Lease Obligation",),
 }
 _MAP_CF = {
     "operatingCashFlow": ("Operating Cash Flow",
-                          "Cash Flow From Continuing Operating Activities"),
+                          "Cash Flow From Continuing Operating Activities",
+                          "Cash Flowsfromusedin Operating Activities Direct"),
     "capitalExpenditure": ("Capital Expenditure",),
     "depreciationAndAmortization": ("Depreciation And Amortization",
                                     "Depreciation Amortization Depletion", "Depreciation"),
@@ -113,11 +117,41 @@ def _attendre_son_tour_yahoo():
         _DERNIER_APPEL[0] = time.monotonic()
 
 
-def _avec_relance(appel, essais=4):
-    """Relance un appel yfinance quand Yahoo le refuse de facon transitoire.
+_REFUS = {}                  # point d'acces -> refus de transport consecutifs
+_SEUIL_DISJONCTEUR = 20
 
-    Sous charge parallele, Yahoo renvoie parfois un « Invalid Crumb » (401) ou une
-    limitation de debit (429) : la reponse suivante est en general bonne."""
+
+def disjoncteur_ouvert(acces="comptes"):
+    """Vrai quand Yahoo refuse tout : insister ne ferait que prolonger la coupure."""
+    return _REFUS.get(acces, 0) >= _SEUIL_DISJONCTEUR
+
+
+def _lire(acces, url, params, essais=3):
+    """GET JSON. Seule une reponse 200 ou 404 LISIBLE dit quelque chose du titre ; tout
+    le reste est un echec de transport, et leve FournisseurInjoignable."""
+    if disjoncteur_ouvert(acces):
+        raise FournisseurInjoignable(f"{acces} : coupure Yahoo, appels suspendus")
+    for essai in range(essais):
+        _attendre_son_tour_yahoo()
+        try:
+            r = requests.get(url, params=params, headers=_market._YUA, timeout=_TIMEOUT)
+            if r.status_code in (200, 404):
+                j = r.json()
+                _REFUS[acces] = 0
+                return j
+            motif = f"HTTP {r.status_code}"
+        except (requests.RequestException, ValueError) as exc:
+            motif = type(exc).__name__
+        if essai < essais - 1:
+            time.sleep(2.0 * 2 ** essai)
+    _REFUS[acces] = _REFUS.get(acces, 0) + 1
+    if _REFUS[acces] in (1, _SEUIL_DISJONCTEUR):
+        print(f"  [transport] {acces} : {motif} ({_REFUS[acces]} refus de suite)", flush=True)
+    raise FournisseurInjoignable(f"{acces} : {motif}")
+
+
+def _avec_relance(appel, essais=4):
+    """Relance un appel yfinance (screener, profil, nouvelles) refuse de facon transitoire."""
     for essai in range(essais):
         try:
             _attendre_son_tour_yahoo()
@@ -129,7 +163,6 @@ def _avec_relance(appel, essais=4):
             time.sleep(1.5 * (2 ** essai))
 
 
-@functools.lru_cache(maxsize=4096)
 def _yf(symbole):
     import yfinance as yf
     return yf.Ticker(symbole)
@@ -217,7 +250,9 @@ def univers(exchanges=tuple(_PLACES)):
                 out.setdefault(sym, {"name": nom, "exchange": bourse,
                                      "currency": x.get("currency"),
                                      "price": _fmp._num(x.get("regularMarketPrice")),
-                                     "market_cap": _fmp._num(x.get("marketCap"))})
+                                     "market_cap": _fmp._num(x.get("marketCap")),
+                                     "volume_moyen": _fmp._num(
+                                         x.get("averageDailyVolume3Month"))})
     return out
 
 
@@ -356,86 +391,172 @@ def completer_screener(sr, prof):
         out["market_cap"] = prof.get("marketCap")
     if out.get("beta") is None:
         out["beta"] = prof.get("beta")
+    if not out.get("country"):
+        out["country"] = _PAYS.get(prof.get("country") or "")
     return out
+
+
+# Le moteur attend un code ISO a deux lettres (taux d'impot, prime de risque pays).
+_PAYS = {
+    "United States": "US", "Canada": "CA", "United Kingdom": "GB", "China": "CN",
+    "Hong Kong": "HK", "Macau": "MO", "Taiwan": "TW", "Japan": "JP", "South Korea": "KR",
+    "Singapore": "SG", "Malaysia": "MY", "Thailand": "TH", "Indonesia": "ID",
+    "Philippines": "PH", "Vietnam": "VN", "India": "IN", "Australia": "AU",
+    "New Zealand": "NZ", "Switzerland": "CH", "Germany": "DE", "France": "FR",
+    "Italy": "IT", "Spain": "ES", "Portugal": "PT", "Netherlands": "NL", "Belgium": "BE",
+    "Luxembourg": "LU", "Austria": "AT", "Ireland": "IE", "Denmark": "DK", "Sweden": "SE",
+    "Norway": "NO", "Finland": "FI", "Iceland": "IS", "Poland": "PL", "Greece": "GR",
+    "Cyprus": "CY", "Malta": "MT", "Czech Republic": "CZ", "Hungary": "HU",
+    "Turkey": "TR", "Russia": "RU", "Ukraine": "UA", "Kazakhstan": "KZ", "Israel": "IL",
+    "United Arab Emirates": "AE", "Saudi Arabia": "SA", "Qatar": "QA", "Jordan": "JO",
+    "Egypt": "EG", "South Africa": "ZA", "Nigeria": "NG", "Kenya": "KE", "Ghana": "GH",
+    "Brazil": "BR", "Mexico": "MX", "Argentina": "AR", "Chile": "CL", "Colombia": "CO",
+    "Peru": "PE", "Uruguay": "UY", "Panama": "PA", "Costa Rica": "CR", "Bermuda": "BM",
+    "Cayman Islands": "KY", "Bahamas": "BS", "British Virgin Islands": "VG",
+    "Puerto Rico": "PR", "Guernsey": "GG", "Jersey": "JE", "Isle of Man": "IM",
+    "Monaco": "MC", "Gibraltar": "GI", "Mauritius": "MU",
+}
 
 
 # --------------------------------------------------------------------------- #
 # Etats financiers, profil
 # --------------------------------------------------------------------------- #
-def _ligne(df, libelles, colonne):
-    for lib in libelles:
-        if lib in df.index:
-            v = _fmp._num(df.loc[lib, colonne])
-            if v is not None and v == v:                      # NaN -> absent
-                return v
-    return None
+_COMPTES = "https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/"
+DEVISE_INCONNUE = "XXX"      # code ISO 4217 : aucun taux n'existe, le titre est ecarte
 
 
-def _lignes_annuelles(df, correspondance, limite):
+def _type(libelle):
+    return libelle.replace(" ", "")
+
+
+def _etats_bruts(symbole, periode="annual"):
+    """{date: {poste: (valeur, devise)}}, en UNE requete pour les trois etats.
+
+    yfinance en fait plusieurs et rend un tableau vide quand Yahoo refuse : 7 020 titres
+    ont ainsi ete declares sans comptes alors que Yahoo avait coupe l'acces."""
+    postes = sorted({_type(x) for m in (_MAP_INC, _MAP_BAL, _MAP_CF)
+                     for libs in m.values() for x in libs})
+    j = _lire("comptes", _COMPTES + symbole, {
+        "symbol": symbole, "type": ",".join(periode + p for p in postes),
+        "period1": 493590046, "period2": int(time.time()), "merge": "false"})
     out = {}
-    if df is None or getattr(df, "empty", True):
-        return out
-    for col in list(df.columns)[:limite]:
-        annee = int(col.year)
-        ligne = {champ: _ligne(df, libs, col) for champ, libs in correspondance.items()}
-        ligne["fiscalYear"] = str(annee)
-        ligne["date"] = col.strftime("%Y-%m-%d")
-        out[annee] = ligne
+    for bloc in (j.get("timeseries") or {}).get("result") or []:
+        for cle, points in bloc.items():
+            if not cle.startswith(periode) or not isinstance(points, list):
+                continue
+            for x in points:
+                v = _fmp._num(((x or {}).get("reportedValue") or {}).get("raw"))
+                if v is not None and x.get("asOfDate"):
+                    out.setdefault(x["asOfDate"], {})[cle[len(periode):]] = (
+                        v, x.get("currencyCode"))
+    return out
+
+
+def _en_une_devise(bruts):
+    """Toutes les valeurs dans la devise dominante du dernier exercice.
+
+    La devise se lit sur CHAQUE valeur : le profil peut etre muet (NPRRF, en yens, lue
+    en dollars, ressortait a +11 292 %) et une societe change parfois de devise."""
+    if not bruts:
+        return DEVISE_INCONNUE, {}
+    compte = {}
+    for v, d in bruts[max(bruts)].values():
+        if d:
+            compte[d] = compte.get(d, 0) + 1
+    # Aucune devise publiee : les valeurs sont gardees, marquees indechiffrables. La
+    # validation ecarte alors le titre pour ce motif, au lieu de supposer des dollars.
+    cible = max(compte, key=compte.get) if compte else DEVISE_INCONNUE
+    out = {}
+    for date, postes in bruts.items():
+        for poste, (v, d) in postes.items():
+            if d and d != cible and "Shares" not in poste:
+                a, b = fx_to_usd(d), fx_to_usd(cible)
+                if not a or not b:
+                    continue
+                v = v * a / b
+            out.setdefault(date, {})[poste] = v
+    return cible, out
+
+
+def _lignes(valeurs, correspondance, limite):
+    """Une ligne par exercice, aux noms de champs FMP. Un exercice presque vide (la
+    cinquieme colonne de Yahoo) n'est pas un exercice : il est ecarte."""
+    plein = max((len(p) for p in valeurs.values()), default=0)
+    out = {}
+    for date in sorted((d for d, p in valeurs.items() if len(p) >= 0.4 * plein),
+                       reverse=True)[:limite]:
+        p = valeurs[date]
+        ligne = {champ: next((p[_type(x)] for x in libs if _type(x) in p), None)
+                 for champ, libs in correspondance.items()}
+        ligne["fiscalYear"], ligne["date"] = date[:4], date
+        out.setdefault(int(date[:4]), ligne)
     return out
 
 
 def _completer_lignes(inc, bal):
-    """Reconstitue les champs absents d'une source qui ne les publie pas toujours.
-
-    * Dette totale : somme de la dette courante et de la dette long terme, quand Yahoo
-      ne publie pas « Total Debt » (fréquent sur les titres canadiens).
-    * EBIT économique : résultat avant impôt + charges d'intérêts, la même identité que
-      celle que la normalisation applique au résultat opérationnel publié."""
-    for annee, ligne in bal.items():
+    """Champs que Yahoo ne publie pas toujours, reconstitues par identite comptable."""
+    for ligne in bal.values():
+        ensemble = ligne.pop("_dette_et_location_courantes", None)
+        if ligne.get("shortTermDebt") is None and ensemble is not None:
+            # La location y est deja comprise : la compter a part la doublerait.
+            ligne["shortTermDebt"], ligne["capitalLeaseObligationsCurrent"] = ensemble, 0.0
         if ligne.get("totalDebt") is None:
             morceaux = [ligne.get("shortTermDebt"), ligne.get("longTermDebt")]
             if any(m is not None for m in morceaux):
                 ligne["totalDebt"] = sum(abs(m) for m in morceaux if m is not None)
     for annee, ligne in inc.items():
+        exploitation = ligne.pop("_revenu_exploitation", None)
+        brut, cout = ligne.get("grossProfit"), ligne.get("costOfRevenue")
+        interets = abs(ligne.get("interestExpense") or 0.0)
+        if ligne.get("revenue") is None:
+            if brut is not None and cout is not None:
+                ligne["revenue"] = brut + cout
+            elif exploitation is not None and brut is None and cout is None:
+                # Ni marge brute ni cout des ventes : compte de resultat de preteur, dont
+                # Yahoo publie le revenu NET d'interets. Le format d'origine est brut.
+                ligne["revenue"] = exploitation + interets
+            else:
+                ligne["revenue"] = exploitation
         if ligne.get("operatingIncome") is None and ligne.get("incomeBeforeTax") is not None:
-            interets = ligne.get("interestExpense")
-            ligne["operatingIncome"] = ligne["incomeBeforeTax"] + (abs(interets) if interets else 0.0)
+            ligne["operatingIncome"] = ligne["incomeBeforeTax"] + interets
+        if ligne.get("weightedAverageShsOutDil") is None:
+            # Yahoo ne publie plus la moyenne ponderee : nombre d'actions a la cloture.
+            ligne["weightedAverageShsOutDil"] = (bal.get(annee) or {}).get(
+                "ordinarySharesOutstanding")
+            ligne["actions_de_cloture"] = True
 
 
-def _devise_des_etats(symbole, t):
-    try:
-        devise = (_avec_relance(lambda: t.info or {})).get("financialCurrency")
-    except Exception as exc:                                  # noqa: BLE001
-        raise FournisseurInjoignable(f"{symbole} : devise indisponible ({exc})") from exc
-    return devise or _devise_par_suffixe(symbole)
+def _etats(symbole, limite, periode="annual"):
+    devise, valeurs = _en_une_devise(_etats_bruts(symbole, periode))
+    if periode == "annual":
+        out = {"income": _lignes(valeurs, _MAP_INC, limite),
+               "balance": _lignes(valeurs, _MAP_BAL, limite),
+               "cashflow": _lignes(valeurs, _MAP_CF, limite)}
+        _completer_lignes(out["income"], out["balance"])
+        for kind in ("income", "balance"):
+            for row in out[kind].values():
+                row["reportedCurrency"] = devise
+        return out
+    trimestres = []
+    for date in sorted(valeurs, reverse=True)[:limite]:
+        un = {date: valeurs[date]}
+        inc, bal = _lignes(un, _MAP_INC, 1), _lignes(un, _MAP_BAL, 1)
+        _completer_lignes(inc, bal)
+        for row in (*inc.values(), *bal.values()):
+            row["reportedCurrency"] = devise
+        trimestres.append((next(iter(inc.values())), next(iter(bal.values()))))
+    return trimestres
 
 
 def statements(symbol, limit=6):
-    """Meme contrat que fmp.statements : {income, balance, cashflow} indexes par annee.
+    """Meme contrat que fmp.statements. Leve FournisseurInjoignable si le TRANSPORT
+    echoue ; un vide rendu ici est une absence constatee."""
+    return _etats(symbol, limit)
 
-    Leve FournisseurInjoignable quand le TRANSPORT echoue ; un vide constate reste un
-    vide, et la chaine aval le traite comme une absence de comptes."""
-    try:
-        t = _yf(symbol)
-        inc, bal, cf = _avec_relance(lambda: (t.income_stmt, t.balance_sheet, t.cashflow))
-    except Exception as exc:                                  # noqa: BLE001
-        raise FournisseurInjoignable(f"{symbol} : {type(exc).__name__}: {exc}") from exc
-    devise = _devise_des_etats(symbol, t)
-    out = {"income": _lignes_annuelles(inc, _MAP_INC, limit),
-           "balance": _lignes_annuelles(bal, _MAP_BAL, limit),
-           "cashflow": _lignes_annuelles(cf, _MAP_CF, limit)}
-    _completer_lignes(out["income"], out["balance"])
-    # Nombre d'actions : Yahoo ne publie pas toujours la moyenne ponderee dans le compte
-    # de resultat, alors que le bilan porte le nombre d'actions en circulation a la
-    # cloture. Sans ce repli, la dilution (d5) serait absente pour une part des titres.
-    for annee, row in out["income"].items():
-        if row.get("weightedAverageShsOutDil") is None:
-            bil = out["balance"].get(annee) or {}
-            row["weightedAverageShsOutDil"] = bil.get("ordinarySharesOutstanding")
-    for kind in ("income", "balance"):
-        for row in out[kind].values():
-            row["reportedCurrency"] = devise
-    return out
+
+def trimestres(symbol, limit=4):
+    """[(compte de resultat, bilan)] des derniers trimestres, du plus recent au plus ancien."""
+    return _etats(symbol, limit, "quarterly")
 
 
 def _info(symbole):
@@ -546,36 +667,43 @@ def profile(symbol):
 # --------------------------------------------------------------------------- #
 # Cours, volumes, nouvelles, change
 # --------------------------------------------------------------------------- #
-def _chart_ohlcv(symbole, rng="2y", intervalle="1d"):
-    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbole}"
-           f"?range={rng}&interval={intervalle}")
-    r = requests.get(url, headers=_UA, timeout=_TIMEOUT)
-    r.raise_for_status()
-    res = r.json()["chart"]["result"][0]
-    stamps = res.get("timestamp") or []
-    quote = res["indicators"]["quote"][0]
-    adj = ((res["indicators"].get("adjclose") or [{}])[0].get("adjclose")
-           or quote.get("close") or [])
-    closes, vols = quote.get("close") or [], quote.get("volume") or []
-    out = []
-    for i, ts in enumerate(stamps):
-        adj_i = adj[i] if i < len(adj) else None
-        out.append({"date": _dt.datetime.fromtimestamp(ts, _dt.timezone.utc).date().isoformat(),
-                    "close": adj_i,
-                    "volume": vols[i] if i < len(vols) else None,
-                    "close_brut": closes[i] if i < len(closes) else None})
-    return out
+_SPARK = "https://query1.finance.yahoo.com/v8/finance/spark"
+_LOT_SPARK = 20              # au-dela, Yahoo repond 400
+_COURS = {}
+
+
+def precharger_cours(symboles, rng="2y"):
+    """Clotures quotidiennes par lots : mille appels pour l'univers au lieu de vingt mille."""
+    reste = [s for s in symboles if s not in _COURS]
+    for i in range(0, len(reste), _LOT_SPARK):
+        lot = reste[i:i + _LOT_SPARK]
+        try:
+            j = _lire("cours", _SPARK, {"symbols": ",".join(lot), "range": rng,
+                                        "interval": "1d"})
+        except FournisseurInjoignable:
+            continue                       # absent de _COURS : « non recupere », jamais vide
+        for s in lot:
+            x = j.get(s) or {}
+            _COURS[s] = [
+                {"date": _dt.datetime.fromtimestamp(t, _dt.timezone.utc).date().isoformat(),
+                 "close": c, "volume": None}
+                for t, c in zip(x.get("timestamp") or [], x.get("close") or []) if c]
+
+
+def cours_non_recuperes(symbole):
+    return symbole not in _COURS
 
 
 def history_ohlcv(symbol, days=400):
-    """Serie quotidienne ajustee, ancien -> recent : {date, close, volume}."""
-    try:
-        serie = _chart_ohlcv(symbol, "2y", "1d")
-    except Exception:                                         # noqa: BLE001
-        return []
-    out = [{"date": x["date"], "close": x["close"], "volume": x["volume"]}
-           for x in serie if x["close"]]
-    return out[-days:] if days else out
+    """Clotures quotidiennes, ancien -> recent. Ajustees des divisions, PAS des dividendes.
+
+    Leve FournisseurInjoignable si Yahoo n'a pas repondu : une serie non recuperee n'est
+    pas une serie vide."""
+    if symbol not in _COURS:
+        precharger_cours([symbol])
+    if symbol not in _COURS:
+        raise FournisseurInjoignable(f"{symbol} : cours non recuperes")
+    return _COURS[symbol][-days:] if days else _COURS[symbol]
 
 
 def history_closes(symbol, days=400):
@@ -583,7 +711,20 @@ def history_closes(symbol, days=400):
 
 
 volume_dollars_median = _fmp.volume_dollars_median
-fx_to_usd = _market.fx_to_usd
+_TAUX = {}
+
+
+def fx_to_usd(devise):
+    """Taux vers le dollar. Seul un SUCCES est memorise : `market.fx_to_usd` retient aussi
+    ses echecs, et une coupure d'un instant ecartait la devise pour tout le build."""
+    if devise == DEVISE_INCONNUE:
+        return None
+    if devise not in _TAUX:
+        t = _market.fx_to_usd.__wrapped__(devise)
+        if t is None:
+            return None
+        _TAUX[devise] = t
+    return _TAUX[devise]
 
 
 def _date_nouvelle(valeur):
@@ -619,8 +760,14 @@ financials_from_fmp = _fmp.financials_from_fmp
 
 def fundamentals_from_fmp(symbol, sr, entry, desc, reference=None):
     """Normalisation commune, avec le change libre (Yahoo) et sans recherche FMP."""
-    return _fmp.fundamentals_from_fmp(symbol, sr, entry, desc, reference,
-                                      fx=fx_to_usd, origine=lambda s, n: None)
+    f = _fmp.fundamentals_from_fmp(symbol, sr, entry, desc, reference,
+                                   fx=fx_to_usd, origine=lambda s, n: None)
+    inc = entry.get("income") or {}
+    if f and inc and inc[max(inc)].get("actions_de_cloture"):
+        # Un nombre de cloture n'est pas la moyenne diluee deposee : le confronter au
+        # nombre implicite plafonnerait a tort la note (`base_actionnaire_incoherente`).
+        f["actions_publiees"] = None
+    return f
 _num = _fmp._num
 _is_preferred = _fmp._is_preferred
 _est_un_derive = _fmp._est_un_derive

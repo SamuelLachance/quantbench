@@ -449,7 +449,8 @@ def build_one(symbol, sr, with_news=True, with_pdf=True):
             entry = fmp.statements(symbol)         # 3 appels par-ticker
         except fmp.FournisseurInjoignable:
             import time as _t
-            _t.sleep(10.0)
+            if not fmp.disjoncteur_ouvert():
+                _t.sleep(10.0)
             try:
                 entry = fmp.statements(symbol)
             except fmp.FournisseurInjoignable:
@@ -571,9 +572,16 @@ def build_one(symbol, sr, with_news=True, with_pdf=True):
     # de la capacite a REVENDRE — un titre qu'on ne peut pas sortir a un prix
     # raisonnable est risque, quelle que soit la solidite de ses comptes.
     with _etape("historique de cours"):
-        serie = fmp.history_ohlcv(symbol)
+        try:
+            serie = fmp.history_ohlcv(symbol)
+        except fmp.FournisseurInjoignable:
+            serie = []
+            fund["cours_non_recuperes"] = True
     signal = st_predict([x["close"] for x in serie])
-    fund["volume_dollars_median"] = fmp.volume_dollars_median(serie)
+    # La liquidite vient de l'univers : volume moyen sur trois mois, deja telecharge.
+    fund["volume_dollars_median"] = fmp.volume_dollars_median(serie) or (
+        (sr.get("volume_moyen") or 0.0) * (sr.get("price") or 0.0)
+        if sr.get("volume_moyen") is not None and sr.get("price") else None)
     with _etape("actualites"):
         news = fmp.news(symbol, limit=8) if with_news else []
     # La projection 20 ans n'a de sens que si la valorisation retenue EST un DCF.
@@ -803,6 +811,14 @@ def combine_shards(n_shards, tolerance=0.02):
                 manques.append(f"shard {i} : {acheves}/{len(assignes)} titres traites "
                                f"({reste*100:.1f} % jamais atteints)")
 
+        # Un titre perdu par une PANNE du fournisseur n'a pas ete traite : le compter
+        # comme acheve publierait une coupure de Yahoo comme une absence de comptes.
+        for cle, quoi in (("transport", "comptes"), ("cours_non_recuperes", "cours")):
+            perdus = len(d.get(cle) or [])
+            if assignes and perdus / len(assignes) > tolerance:
+                manques.append(f"shard {i} : {quoi} non recuperes pour {perdus}/"
+                               f"{len(assignes)} titres (panne du fournisseur)")
+
         all_rows.extend(d.get("rows", []))
         universe += d.get("universe", 0)
         fail += d.get("fail", 0)
@@ -851,7 +867,9 @@ def main(exchanges, years=6, workers=20, with_news=True, with_pdf=True, limit=No
     print(f"Univers {exchanges} : {len(syms)} sociétés")
 
     print(f"Valorisation par-ticker (FMP), {workers} threads…")
+    fmp.precharger_cours(syms)
     rows, done, fail = [], 0, 0
+    transport = []
     rejets, repares = {}, {}
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {ex.submit(build_one, s, uni[s], with_news, with_pdf): s for s in syms}
@@ -864,14 +882,18 @@ def main(exchanges, years=6, workers=20, with_news=True, with_pdf=True, limit=No
                     for rp in row.get("reparations_tentees") or []:
                         repares[rp.split(" (")[0]] = repares.get(rp.split(" (")[0], 0) + 1
                     fail += 1
+                    if any("injoignable" in m for m in row["__rejet__"]):
+                        transport.append(row["ticker"])
                 elif row:
                     rows.append(row); done += 1
                     for rp in row.get("reparations") or []:
                         repares[rp] = repares.get(rp, 0) + 1
                 else:
                     fail += 1
-            except Exception:
+            except Exception as exc:                      # noqa: BLE001
                 fail += 1
+                m = f"erreur {type(exc).__name__}"
+                rejets[m] = rejets.get(m, 0) + 1
             if (done + fail) % 200 == 0:
                 print(f"  {done+fail}/{len(syms)} (ok={done})")
 
@@ -896,6 +918,8 @@ def main(exchanges, years=6, workers=20, with_news=True, with_pdf=True, limit=No
         (US / f"_shard_{i}.json").write_text(json.dumps(
             {"rows": rows, "universe": len(syms), "fail": fail,
              "shard": i, "n_shards": n, "assignes": syms,
+             "transport": transport,
+             "cours_non_recuperes": [s for s in syms if fmp.cours_non_recuperes(s)],
              "acheves": done + fail, "date": _now_et()}, ensure_ascii=False),
             encoding="utf-8")
         print(f"\n-> SHARD {i}/{n} : {done} valorisés, {fail} sans données, "

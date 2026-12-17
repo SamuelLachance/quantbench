@@ -4,9 +4,6 @@ Aucun appel reseau : les telechargements sont remplaces par des textes fixes, et
 les etats financiers par des DataFrame qui reproduisent la forme de yfinance.
 """
 
-import datetime as dt
-
-import pandas as pd
 import pytest
 
 from quantbench.data import libre
@@ -28,67 +25,6 @@ def test_completer_ne_remplace_jamais_une_valeur_presente():
     assert c["sector"] == "Financial Services"
     assert c["industry"] == "Banks"          # deja present : conserve
     assert c["price"] == 12.5 and c["market_cap"] == 5.0 and c["beta"] == 1.2
-
-
-def test_etats_renommes_aux_champs_fmp_et_annees_bornees():
-    cols = [pd.Timestamp("2026-09-30"), pd.Timestamp("2025-09-30"), pd.Timestamp("2024-09-30")]
-    inc = pd.DataFrame({cols[0]: [478.8e9, 158.0e9], cols[1]: [416.2e9, float("nan")],
-                        cols[2]: [391.0e9, 123.2e9]},
-                       index=["Total Revenue", "Operating Income"])
-    bal = pd.DataFrame({cols[0]: [404.5e9], cols[1]: [359.2e9], cols[2]: [365.0e9]},
-                       index=["Total Assets"])
-    cf = pd.DataFrame({cols[0]: [145.1e9]}, index=["Operating Cash Flow"])
-    lignes = libre._lignes_annuelles(inc, libre._MAP_INC, 2)
-    assert set(lignes) == {2026, 2025}, lignes.keys()          # limite a deux exercices
-    assert lignes[2026]["revenue"] == 478.8e9
-    assert lignes[2026]["fiscalYear"] == "2026" and lignes[2026]["date"] == "2026-09-30"
-    assert lignes[2025]["operatingIncome"] is None              # NaN -> absent, pas 0
-    assert lignes[2026]["netIncome"] is None                    # libelle absent
-    b = libre._lignes_annuelles(bal, libre._MAP_BAL, 6)
-    assert b[2026]["totalAssets"] == 404.5e9
-    c = libre._lignes_annuelles(cf, libre._MAP_CF, 6)
-    assert c[2026]["operatingCashFlow"] == 145.1e9
-    assert libre._lignes_annuelles(None, libre._MAP_BAL, 6) == {}
-
-
-def test_devise_des_etats_par_suffixe_quand_yahoo_ne_la_donne_pas():
-    class T:
-        info = {}
-    assert libre._devise_des_etats("AW.TO", T()) == "CAD"
-    assert libre._devise_des_etats("AAPL", T()) == "USD"
-    T.info = {"financialCurrency": "EUR"}
-    assert libre._devise_des_etats("SAP", T()) == "EUR"
-
-
-def test_statements_transport_en_echec_leve_fournisseur_injoignable(monkeypatch):
-    class Casse:
-        @property
-        def income_stmt(self):
-            raise RuntimeError("429 Too Many Requests")
-    monkeypatch.setattr(libre, "_yf", lambda s: Casse())
-    with pytest.raises(libre.FournisseurInjoignable):
-        libre.statements("AAPL")
-
-
-def test_une_serie_vide_reste_un_vide_et_non_une_erreur(monkeypatch):
-    class Vide:
-        income_stmt = pd.DataFrame()
-        balance_sheet = pd.DataFrame()
-        cashflow = pd.DataFrame()
-        info = {"financialCurrency": "USD"}
-    monkeypatch.setattr(libre, "_yf", lambda s: Vide())
-    out = libre.statements("ZZZZ")
-    assert out == {"income": {}, "balance": {}, "cashflow": {}}
-
-
-def test_historique_garde_les_dernieres_seances_et_ignore_les_trous(monkeypatch):
-    serie = [{"date": (dt.date(2026, 11, 2) + dt.timedelta(days=i)).isoformat(),
-              "close": 10.0 + i if i != 2 else None, "volume": 100 + i, "close_brut": 0}
-             for i in range(6)]
-    monkeypatch.setattr(libre, "_chart_ohlcv", lambda s, r="2y", i="1d": serie)
-    h = libre.history_ohlcv("X", days=3)
-    assert [x["close"] for x in h] == [13.0, 14.0, 15.0]
-    assert libre.history_closes("X", days=2) == [14.0, 15.0]
 
 
 def test_nouvelles_normalisees_format_fmp(monkeypatch):
@@ -157,18 +93,6 @@ def test_interface_identique_au_fournisseur_precedent():
     assert issubclass(libre.FournisseurInjoignable, fmp.FournisseurInjoignable)
 
 
-def test_dette_totale_reconstituee_et_ebit_economique_sans_publication():
-    bal = {2025: {"totalDebt": None, "shortTermDebt": 2.0, "longTermDebt": 5.0}}
-    inc = {2025: {"operatingIncome": None, "incomeBeforeTax": 10.0, "interestExpense": -3.0}}
-    libre._completer_lignes(inc, bal)
-    assert bal[2025]["totalDebt"] == 7.0
-    assert inc[2025]["operatingIncome"] == 13.0
-    # Quand la source publie la donnee, elle n'est jamais remplacee.
-    bal2 = {2025: {"totalDebt": 9.0, "shortTermDebt": 2.0, "longTermDebt": 5.0}}
-    libre._completer_lignes({}, bal2)
-    assert bal2[2025]["totalDebt"] == 9.0
-
-
 def _faux_ecran(monkeypatch, lignes, total=None):
     import yfinance as yf
     def screen(q, size, offset, **_):
@@ -215,3 +139,135 @@ def test_industries_dans_le_vocabulaire_des_reperes():
     assert libre.industrie_fmp("Banks\u2014Regional") == "Banks - Regional"
     assert libre.industrie_fmp("Oil & Gas E&P") == "Oil & Gas Exploration & Production"
     assert libre.industrie_fmp(None) is None
+
+
+class _Rep:
+    def __init__(self, code, corps=None):
+        self.status_code, self._c = code, corps
+
+    def json(self):
+        if self._c is None:
+            raise ValueError("illisible")
+        return self._c
+
+
+@pytest.fixture
+def yahoo(monkeypatch):
+    """Remplace le reseau par une file de reponses ; compte les appels."""
+    file, vus = [], []
+    def get(url, params=None, **_):
+        vus.append(params)
+        r = file.pop(0) if len(file) > 1 else file[0]
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(libre.requests, "get", get)
+    monkeypatch.setattr(libre.time, "sleep", lambda s: None)
+    monkeypatch.setattr(libre, "_REFUS", {})
+    monkeypatch.setattr(libre, "_COURS", {})
+    monkeypatch.setattr(libre, "_TAUX", {"USD": 1.0, "JPY": 0.0065, "CAD": 0.7})
+    return file, vus
+
+
+def _comptes(par_date, devise="USD"):
+    blocs = {}
+    for date, postes in par_date.items():
+        for k, v in postes.items():
+            v, d = v if isinstance(v, tuple) else (v, devise)
+            blocs.setdefault(k, []).append(
+                {"asOfDate": date, "currencyCode": d, "reportedValue": {"raw": v}})
+    return _Rep(200, {"timeseries": {"result": [{"annual" + k: l} for k, l in blocs.items()]}})
+
+
+@pytest.mark.parametrize("panne", [_Rep(401, {}), _Rep(403, {}), _Rep(429, {}), _Rep(500, {}),
+                                   _Rep(200, None), libre.requests.Timeout()])
+def test_une_panne_n_est_jamais_une_absence_de_comptes(yahoo, panne):
+    """7 020 titres ont ete declares sans comptes alors que Yahoo refusait les appels."""
+    yahoo[0].append(panne)
+    with pytest.raises(libre.FournisseurInjoignable):
+        libre.statements("AAPL")
+    with pytest.raises(libre.FournisseurInjoignable):
+        libre.history_ohlcv("AAPL")
+
+
+def test_un_vide_constate_reste_un_vide(yahoo):
+    yahoo[0].append(_Rep(200, {"timeseries": {"result": []}}))
+    assert libre.statements("URBF") == {"income": {}, "balance": {}, "cashflow": {}}
+
+
+def test_un_echec_passager_est_relu(yahoo):
+    yahoo[0].extend([_Rep(429, {}), _comptes({"2025-12-31": {"OperatingRevenue": 5.0}})])
+    assert libre.statements("X")["income"][2025]["revenue"] == 5.0 and len(yahoo[1]) == 2
+
+
+def test_le_disjoncteur_cesse_d_appeler(yahoo):
+    yahoo[0].append(_Rep(429, {}))
+    for _ in range(60):
+        with pytest.raises(libre.FournisseurInjoignable):
+            libre.statements("X")
+    assert libre.disjoncteur_ouvert() and len(yahoo[1]) == 3 * libre._SEUIL_DISJONCTEUR
+
+
+def test_la_devise_se_lit_sur_les_valeurs(yahoo):
+    """NPRRF, en yens, etait lue en dollars faute de devise au profil : +11 292 %."""
+    yahoo[0].append(_comptes({"2026-03-31": {"OperatingRevenue": 660.0, "NetIncome": 1.0}}, "JPY"))
+    assert libre.statements("NPRRF")["income"][2026]["reportedCurrency"] == "JPY"
+    yahoo[0][:] = [_comptes({"2026-03-31": {"OperatingRevenue": 660.0}}, None)]
+    assert libre.statements("Z")["income"][2026]["reportedCurrency"] == libre.DEVISE_INCONNUE
+    assert libre.fx_to_usd(libre.DEVISE_INCONNUE) is None
+
+
+def test_un_changement_de_devise_est_converti(yahoo):
+    yahoo[0].append(_comptes({"2025-12-31": {"OperatingRevenue": 70.0, "NetIncome": 7.0},
+                              "2024-12-31": {"OperatingRevenue": (100.0, "CAD"),
+                                             "NetIncome": (10.0, "CAD")}}))
+    inc = libre.statements("EPRX")["income"]
+    assert inc[2024]["revenue"] == pytest.approx(70.0)
+
+
+def test_un_exercice_presque_vide_n_est_pas_un_exercice(yahoo):
+    plein = {"OperatingRevenue": 5.0, "NetIncome": 1.0, "TaxProvision": 1.0, "PretaxIncome": 2.0}
+    yahoo[0].append(_comptes({"2025-12-31": plein, "2021-12-31": {"NetIncome": 1.0}}))
+    assert set(libre.statements("X")["income"]) == {2025}
+
+
+def test_reconstitutions_comptables():
+    inc = {1: {"grossProfit": 3.0, "costOfRevenue": 7.0, "_revenu_exploitation": 9.0},
+           2: {"_revenu_exploitation": 180.0, "interestExpense": 98.0, "incomeBeforeTax": 70.0}}
+    bal = {1: {"_dette_et_location_courantes": 4.0, "longTermDebt": 6.0,
+               "capitalLeaseObligationsCurrent": 1.0, "ordinarySharesOutstanding": 50.0}}
+    libre._completer_lignes(inc, bal)
+    assert inc[1]["revenue"] == 10.0                     # marge brute + cout des ventes
+    assert inc[2]["revenue"] == 278.0                    # preteur : interets bruts
+    assert inc[2]["operatingIncome"] == 168.0
+    assert bal[1]["totalDebt"] == 10.0
+    assert bal[1]["capitalLeaseObligationsCurrent"] == 0.0   # deja comprise
+    assert inc[1]["weightedAverageShsOutDil"] == 50.0 and inc[1]["actions_de_cloture"]
+
+
+def test_les_cours_se_lisent_par_lots(yahoo):
+    yahoo[0].append(_Rep(200, {f"T{i}": {"timestamp": [86400, 172800], "close": [1.0, None]}
+                               for i in range(45)}))
+    libre.precharger_cours([f"T{i}" for i in range(45)])
+    assert len(yahoo[1]) == 3
+    assert max(len(p["symbols"].split(",")) for p in yahoo[1]) == 20
+    assert libre.history_closes("T3") == [1.0]
+
+
+def test_les_pays_sont_en_code_iso():
+    pays = lambda n: libre.completer_screener({}, {"country": n})["country"]
+    assert [pays(n) for n in ("China", "Switzerland", "United Kingdom")] == ["CN", "CH", "GB"]
+    assert pays("Inconnu") is None
+
+
+@pytest.mark.parametrize("cle", ["transport", "cours_non_recuperes"])
+def test_une_panne_fait_refuser_la_fusion(monkeypatch, tmp_path, cle):
+    import json
+    import build_site_fmp as bs
+    monkeypatch.setattr(bs, "US", tmp_path)
+    syms = [f"T{i}" for i in range(100)]
+    (tmp_path / "_shard_0.json").write_text(json.dumps(
+        {"rows": [], "universe": 100, "fail": 100, "shard": 0, "n_shards": 1,
+         "assignes": syms, "acheves": 100, cle: syms[:10]}), encoding="utf-8")
+    with pytest.raises(bs.ShardManquant, match="panne du fournisseur"):
+        bs.combine_shards(1)
