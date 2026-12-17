@@ -121,7 +121,7 @@ def main(par_groupe=40):
             return sym, fmp.completer_screener(sr, fmp.profile(sym))
         except Exception:                                   # noqa: BLE001
             return sym, sr
-    with cf.ThreadPoolExecutor(max_workers=12) as ex:
+    with cf.ThreadPoolExecutor(max_workers=6) as ex:
         uni = dict(ex.map(_enrichir, uni.items()))
     par_ind = {}
     for s, r in uni.items():

@@ -25,6 +25,7 @@ import datetime as _dt
 import functools
 import io
 import re
+import threading
 import time
 
 import requests
@@ -119,6 +120,21 @@ _MOTIFS_TRANSITOIRES = ("Invalid Crumb", "401", "429", "Too Many Requests",
                         "Unauthorized", "timed out", "Connection")
 
 
+_CADENCE = threading.Lock()
+_DERNIER_APPEL = [0.0]
+_INTERVALLE_YAHOO = 0.15     # secondes entre deux appels yfinance, tous fils confondus
+
+
+def _attendre_son_tour_yahoo():
+    """Espace les appels yfinance : une rafale de milliers d'appels fait bloquer
+    l'adresse par Yahoo, qui repond alors « Invalid Crumb » a tous les titres suivants."""
+    with _CADENCE:
+        attente = _DERNIER_APPEL[0] + _INTERVALLE_YAHOO - time.monotonic()
+        if attente > 0:
+            time.sleep(attente)
+        _DERNIER_APPEL[0] = time.monotonic()
+
+
 def _avec_relance(appel, essais=4):
     """Relance un appel yfinance quand Yahoo le refuse de facon transitoire.
 
@@ -126,6 +142,7 @@ def _avec_relance(appel, essais=4):
     limitation de debit (429) : la reponse suivante est en general bonne."""
     for essai in range(essais):
         try:
+            _attendre_son_tour_yahoo()
             return appel()
         except Exception as exc:                              # noqa: BLE001
             transitoire = any(m in str(exc) for m in _MOTIFS_TRANSITOIRES)
