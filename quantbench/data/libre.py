@@ -279,31 +279,42 @@ def _soumissions(cik):
     return list(zip(j.get("tickers") or [], j.get("exchanges") or []))
 
 
+def _cle_ticker(symbole):
+    """Cle de comparaison : sans tiret ni point, en majuscules (BRK-B == BRK.B)."""
+    return re.sub(r"[.\-]", "", symbole).upper()
+
+
 def societes_radiees(debut=None, fin=None):
     """Societes radiees, par ticker Yahoo : {symbole: {date, exchange, name}}.
 
-    Source : les avis de radiation 25-NSE de la SEC (publics, gratuits). La date
-    retenue est celle du depot de l'avis, qui precede la radiation effective de
-    quelques jours. Les avis de moins de trois mois sont ecartes : un depot recent
-    peut etre annule. Le ticker et la place viennent du dossier SEC de la societe."""
+    Source : les avis de radiation 25-NSE de la SEC (publics, gratuits), date de depot.
+    Une SOCIETE est radiee quand AUCUN de ses titres n'est encore cote : un avis qui
+    ne vise qu'une action privilegiee ou un billet laisse la societe vivante. Les
+    lignes privilegiees (-P..) d'une societe radiee ne sont pas retenues. Les avis de
+    moins de trois mois sont ecartes : un depot recent peut etre annule."""
     import time
     from datetime import date as _date, timedelta
     if fin is None:
         fin = (_date.today() - timedelta(days=90)).isoformat()
     if debut is None:
         debut = (_date.today() - timedelta(days=760)).isoformat()   # ~24 mois + marge
-    out = {}
-    vus = {}
+    vivants = {_cle_ticker(s) for s in univers(("NASDAQ", "NYSE", "AMEX", "CBOE"))}
+    out, vus = {}, set()
     for avis in _avis_form25(debut, fin):
         cik = avis["cik"]
-        if cik not in vus:
-            vus[cik] = _soumissions(cik)
-            time.sleep(0.12)                                   # sous 10 requetes/s
-        for ticker, place in vus[cik]:
+        if cik in vus:
+            continue
+        vus.add(cik)
+        dossier = _soumissions(cik)
+        time.sleep(0.12)                                       # sous 10 requetes/s
+        if any(_cle_ticker(t) in vivants for t, _ in dossier if t):
+            continue                                           # societe encore cotee
+        for ticker, place in dossier:
             bourse = _BOURSES_SEC.get(place)
-            if bourse and ticker:
-                out.setdefault(symbole_yahoo(ticker, bourse),
-                               {"date": avis["date"], "exchange": bourse, "name": avis["nom"]})
+            sym = symbole_yahoo(ticker, bourse) if (bourse and ticker) else None
+            if sym and not _fmp._PREF_TICKER.search(sym):
+                out.setdefault(sym, {"date": avis["date"], "exchange": bourse,
+                                     "name": avis["nom"]})
     return out
 
 

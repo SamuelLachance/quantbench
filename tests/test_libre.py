@@ -176,16 +176,20 @@ def test_trimestres_couvrent_l_intervalle():
     assert libre._trimestres("2025-01-01", "2025-01-01") == [(2025, 1)]
 
 
-def test_radiees_par_ticker_yahoo_et_bourses_connues(monkeypatch):
+def test_radiees_societe_vraiment_disparue_seulement(monkeypatch):
     monkeypatch.setattr(libre, "_avis_form25", lambda d, f: [
-        {"cik": 1234567, "nom": "Example Holdings Corp", "date": "2025-03-14"},
-        {"cik": 7654321, "nom": "Shell Mining Inc.", "date": "2025-04-02"}])
-    dossiers = {1234567: [("EXH", "Nasdaq"), ("EXH-P", "OTC")],
-                7654321: [("BRK.B", "NYSE")]}
+        {"cik": 1234567, "nom": "Example Holdings Corp", "date": "2025-03-14"},   # disparue
+        {"cik": 7654321, "nom": "Vivante Corp", "date": "2025-04-02"},            # encore cotee
+        {"cik": 9999999, "nom": "Shell Mining Inc.", "date": "2025-05-02"}])      # disparue
+    dossiers = {1234567: [("EXH", "Nasdaq"), ("EXH-PA", "Nasdaq")],
+                7654321: [("VIV", "NYSE"), ("VIV-PA", "NYSE"), ("VBILL", "NYSE")],
+                9999999: [("BRK.B", "NYSE")]}
     monkeypatch.setattr(libre, "_soumissions", lambda cik: dossiers[cik])
+    monkeypatch.setattr(libre, "univers", lambda ex: {"VIV": {}, "AAPL": {}})
     monkeypatch.setattr("time.sleep", lambda s: None)
     r = libre.societes_radiees("2024-12-01", "2026-01-01")
-    assert set(r) == {"EXH", "BRK-B"}, r                # OTC ecarte : hors univers
+    # Vivante reste cotee (VIV) : ni elle ni ses lignes ne sont radiees.
+    assert set(r) == {"EXH", "BRK-B"}, r
     assert r["EXH"] == {"date": "2025-03-14", "exchange": "NASDAQ", "name": "Example Holdings Corp"}
     assert r["BRK-B"]["exchange"] == "NYSE"
 
