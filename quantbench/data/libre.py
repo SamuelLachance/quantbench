@@ -499,7 +499,7 @@ def _lignes(valeurs, correspondance, limite):
 
 def _completer_lignes(inc, bal):
     """Champs que Yahoo ne publie pas toujours, reconstitues par identite comptable."""
-    for ligne in bal.values():
+    for annee, ligne in bal.items():
         ensemble = ligne.pop("_dette_et_location_courantes", None)
         if ligne.get("shortTermDebt") is None and ensemble is not None:
             # La location y est deja comprise : la compter a part la doublerait.
@@ -512,7 +512,10 @@ def _completer_lignes(inc, bal):
             if ligne.get("totalDebt") is not None:
                 ligne["shortTermDebt"] = max(0.0, ligne["totalDebt"] - (longue or 0.0))
                 ligne["capitalLeaseObligationsCurrent"] = 0.0
-            elif longue is None and ligne.get("totalAssets") is not None:
+            elif (longue is None and ligne.get("totalAssets") is not None
+                  and annee in inc and not inc[annee].get("interestExpense")):
+                # Des interets payes prouvent une dette : E.ON, 44 Md$ d'emprunts non
+                # publies par Yahoo, passait sinon pour une societe sans dette.
                 ligne["shortTermDebt"] = ligne["totalDebt"] = 0.0
         if ligne.get("totalDebt") is None:
             morceaux = [ligne.get("shortTermDebt"), ligne.get("longTermDebt")]

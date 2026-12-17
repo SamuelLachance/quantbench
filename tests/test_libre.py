@@ -276,7 +276,9 @@ def test_une_panne_fait_refuser_la_fusion(monkeypatch, tmp_path, cle):
 def test_la_dette_a_douze_mois_se_deduit():
     bal = {1: {"totalDebt": 10.0, "_dette_longue_et_location": 7.0, "totalAssets": 50.0},
            2: {"totalAssets": 50.0}, 3: {}}
-    libre._completer_lignes({}, bal)
+    bal[4] = {"totalAssets": 50.0}
+    libre._completer_lignes({2: {}, 4: {"interestExpense": 1.0}}, bal)
+    assert bal[4].get("totalDebt") is None               # des interets : dette inconnue
     assert bal[1]["shortTermDebt"] == 3.0
     assert bal[2]["shortTermDebt"] == 0.0 and bal[2]["totalDebt"] == 0.0
     assert bal[3].get("shortTermDebt") is None           # bilan absent : rien a deduire
