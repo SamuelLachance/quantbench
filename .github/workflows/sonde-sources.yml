@@ -3,6 +3,8 @@ name: Sonde des sources (temporaire)
 # Diagnostic ponctuel : verifie depuis un runner GitHub que les sources gratuites
 # repondent. Aucune ecriture, aucune publication. A supprimer apres usage.
 on:
+  push:
+    branches: [feat/migration-sources-libres]
   workflow_dispatch:
 
 permissions:
