@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import functools
+import time
 import io as _io
 from datetime import date, datetime, timezone
 
@@ -24,7 +25,13 @@ _YUA = {"User-Agent": "Mozilla/5.0 (compatible; QuantBench/1.0)"}
 def _chart(symbol: str, rng: str = "5y", interval: str = "1mo"):
     url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
            f"?range={rng}&interval={interval}")
-    r = requests.get(url, headers=_YUA, timeout=_TIMEOUT)
+    # Yahoo limite le debit : sous charge parallele, une reponse 429 ou 5xx est
+    # transitoire. On attend et on reessaie, au lieu de lire une absence de cours.
+    for essai in range(4):
+        r = requests.get(url, headers=_YUA, timeout=_TIMEOUT)
+        if r.status_code not in (429, 500, 502, 503, 504) or essai == 3:
+            break
+        time.sleep(2.0 * (2 ** essai))
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
     ind = res["indicators"]

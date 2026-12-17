@@ -772,7 +772,8 @@ _EX_CUR = {"NASDAQ": "USD", "NYSE": "USD", "AMEX": "USD", "CBOE": "USD",
            "TSX": "CAD", "TSXV": "CAD"}
 
 
-def fundamentals_from_fmp(symbol, sr, entry, desc, reference=None):
+def fundamentals_from_fmp(symbol, sr, entry, desc, reference=None, fx=None,
+                          origine=None):
     """Dict compatible universal.get_fundamentals — montants convertis en USD.
 
     `reference` fixe la date depuis laquelle l'age des comptes est compte.
@@ -788,11 +789,12 @@ def fundamentals_from_fmp(symbol, sr, entry, desc, reference=None):
     # Taux de change : JAMAIS de repli silencieux a 1. Traiter des roupies
     # indonesiennes comme des dollars fausse tout d'un facteur 18 000 — on signale
     # l'indisponibilite et la societe sera ecartee par la validation.
-    _fxs = fx_to_usd(rep_cur)
+    _change = fx or fx_to_usd
+    _fxs = _change(rep_cur)
     fx_ko = (_fxs is None)
     fxs = _fxs if _fxs is not None else 1.0               # etats -> USD
     price_cur = _EX_CUR.get((sr.get("exchange") or "").upper(), "USD")
-    _fxp = fx_to_usd(price_cur)
+    _fxp = _change(price_cur)
     fx_ko = fx_ko or (_fxp is None)
     fxp = _fxp if _fxp is not None else 1.0               # cours/capi -> USD
     B = 1e9
@@ -875,7 +877,8 @@ def fundamentals_from_fmp(symbol, sr, entry, desc, reference=None):
                       # pas sur la meme entite que les comptes.
                       or (ebit_usd > 0 and mcap_usd < 2.0 * ebit_usd))
         if incoherent:
-            vraie = _capitalisation_origine(symbol, sr.get("name") or "")
+            _origine = origine or _capitalisation_origine
+            vraie = _origine(symbol, sr.get("name") or "")
             if vraie and vraie > mcap_usd:
                 mcap, fxp = vraie, 1.0            # deja en USD
     # Nombre d'actions COHÉRENT avec le cours : capitalisation / cours donne la base

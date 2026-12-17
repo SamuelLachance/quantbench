@@ -537,7 +537,12 @@ def news(symbol, limit=8):
 # Compatibilite avec l'interface de fmp (aucun appel reseau ni compteur ici)
 # --------------------------------------------------------------------------- #
 financials_from_fmp = _fmp.financials_from_fmp
-fundamentals_from_fmp = _fmp.fundamentals_from_fmp
+
+
+def fundamentals_from_fmp(symbol, sr, entry, desc, reference=None):
+    """Normalisation commune, avec le change libre (Yahoo) et sans recherche FMP."""
+    return _fmp.fundamentals_from_fmp(symbol, sr, entry, desc, reference,
+                                      fx=fx_to_usd, origine=lambda s, n: None)
 _num = _fmp._num
 _is_preferred = _fmp._is_preferred
 _est_un_derive = _fmp._est_un_derive
