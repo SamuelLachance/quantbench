@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from quantbench.data import fmp
+from quantbench.data import libre as fmp
 from quantbench.data.validate import valider, fraicheur_des_comptes
 from quantbench.data.repair import reparer
 from quantbench.data.sec_fundamentals import annual_report_docs
@@ -464,6 +464,9 @@ def build_one(symbol, sr, with_news=True, with_pdf=True):
                       "ticker": symbol}
     with _etape("profil"):
         prof = fmp.profile(symbol)
+    # L'univers libre ne porte ni cours, ni capitalisation, ni secteur : le profil les
+    # fournit. Un champ deja present dans l'univers n'est jamais remplace.
+    sr = fmp.completer_screener(sr, prof)
     desc = {"description": prof.get("description"), "industry": prof.get("industry")}
     F = fmp.financials_from_fmp(entry)
     fund = fmp.fundamentals_from_fmp(symbol, sr, entry, desc)

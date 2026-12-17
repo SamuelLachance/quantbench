@@ -538,6 +538,10 @@ def news(symbol, limit=8):
 # --------------------------------------------------------------------------- #
 financials_from_fmp = _fmp.financials_from_fmp
 fundamentals_from_fmp = _fmp.fundamentals_from_fmp
+_num = _fmp._num
+_is_preferred = _fmp._is_preferred
+_est_un_derive = _fmp._est_un_derive
+_PREF_TICKER = _fmp._PREF_TICKER
 
 
 def octets_consommes():

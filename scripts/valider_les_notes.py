@@ -44,7 +44,7 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quantbench.data import fmp                                    # noqa: E402
+from quantbench.data import libre as fmp                            # noqa: E402
 from quantbench.data.repair import reparer                         # noqa: E402
 from quantbench.data.validate import valider                       # noqa: E402
 from quantbench.risk import noter                                  # noqa: E402

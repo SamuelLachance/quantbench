@@ -25,7 +25,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 
-from quantbench.data import fmp                       # noqa: E402
+from quantbench.data import libre as fmp              # noqa: E402
 
 OUT = os.path.join(os.path.dirname(_HERE), "quantbench", "valuation", "sector_stats.json")
 

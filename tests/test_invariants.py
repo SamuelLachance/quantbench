@@ -4912,14 +4912,13 @@ def test_le_rejet_dit_transport_et_jamais_comptes_indisponibles(monkeypatch):
     l'echec etant transitoire par definition.
     """
     import build_site_fmp as bs
-    from quantbench.data import fmp
 
     monkeypatch.setattr("time.sleep", lambda s: None)
     appels = []
 
     def injoignable(symbol, limit=6):
         appels.append(symbol)
-        raise fmp.FournisseurInjoignable(symbol)
+        raise bs.fmp.FournisseurInjoignable(symbol)
     monkeypatch.setattr(bs.fmp, "statements", injoignable)
     _, row = bs.build_one("NVDA", {"name": "NVIDIA"}, with_news=False, with_pdf=False)
     assert row["__rejet__"] == ["fournisseur injoignable (transitoire)"]

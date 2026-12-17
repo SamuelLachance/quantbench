@@ -32,7 +32,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(_HERE))
 
-from quantbench.data import fmp                                      # noqa: E402
+from quantbench.data import libre as fmp                             # noqa: E402
 from quantbench.valuation.build_universal import tax_rate            # noqa: E402
 
 OUT = os.path.join(os.path.dirname(_HERE), "quantbench", "valuation",
@@ -112,7 +112,17 @@ def agrege(groupe):
 
 
 def main(par_groupe=40):
-    uni = fmp.screener(["NASDAQ", "NYSE", "TSX", "TSXV"])
+    uni = fmp.screener(["NASDAQ", "NYSE", "AMEX", "CBOE", "TSX", "TSXV"])
+    # L'univers libre ne porte ni secteur, ni industrie, ni capitalisation : on les lit
+    # sur le profil de chaque titre, une fois, avant de grouper et d'echantillonner.
+    def _enrichir(item):
+        sym, sr = item
+        try:
+            return sym, fmp.completer_screener(sr, fmp.profile(sym))
+        except Exception:                                   # noqa: BLE001
+            return sym, sr
+    with cf.ThreadPoolExecutor(max_workers=12) as ex:
+        uni = dict(ex.map(_enrichir, uni.items()))
     par_ind = {}
     for s, r in uni.items():
         ind = r.get("industry")
