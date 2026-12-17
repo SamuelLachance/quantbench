@@ -270,6 +270,24 @@ def _lignes_annuelles(df, correspondance, limite):
     return out
 
 
+def _completer_lignes(inc, bal):
+    """Reconstitue les champs absents d'une source qui ne les publie pas toujours.
+
+    * Dette totale : somme de la dette courante et de la dette long terme, quand Yahoo
+      ne publie pas « Total Debt » (fréquent sur les titres canadiens).
+    * EBIT économique : résultat avant impôt + charges d'intérêts, la même identité que
+      celle que la normalisation applique au résultat opérationnel publié."""
+    for annee, ligne in bal.items():
+        if ligne.get("totalDebt") is None:
+            morceaux = [ligne.get("shortTermDebt"), ligne.get("longTermDebt")]
+            if any(m is not None for m in morceaux):
+                ligne["totalDebt"] = sum(abs(m) for m in morceaux if m is not None)
+    for annee, ligne in inc.items():
+        if ligne.get("operatingIncome") is None and ligne.get("incomeBeforeTax") is not None:
+            interets = ligne.get("interestExpense")
+            ligne["operatingIncome"] = ligne["incomeBeforeTax"] + (abs(interets) if interets else 0.0)
+
+
 def _devise_des_etats(symbole, t):
     try:
         devise = (t.info or {}).get("financialCurrency")
@@ -292,6 +310,7 @@ def statements(symbol, limit=6):
     out = {"income": _lignes_annuelles(inc, _MAP_INC, limit),
            "balance": _lignes_annuelles(bal, _MAP_BAL, limit),
            "cashflow": _lignes_annuelles(cf, _MAP_CF, limit)}
+    _completer_lignes(out["income"], out["balance"])
     # Nombre d'actions : Yahoo ne publie pas toujours la moyenne ponderee dans le compte
     # de resultat, alors que le bilan porte le nombre d'actions en circulation a la
     # cloture. Sans ce repli, la dilution (d5) serait absente pour une part des titres.

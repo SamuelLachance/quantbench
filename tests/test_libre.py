@@ -191,3 +191,15 @@ def test_industries_yahoo_renommees_au_vocabulaire_des_reperes():
     # une cle Yahoo : la table ne peut pas chainer.
     for yahoo, fmp_ in libre._INDUSTRIE_YAHOO_VERS_FMP.items():
         assert fmp_ != yahoo and fmp_ not in libre._INDUSTRIE_YAHOO_VERS_FMP
+
+
+def test_dette_totale_reconstituee_et_ebit_economique_sans_publication():
+    bal = {2025: {"totalDebt": None, "shortTermDebt": 2.0, "longTermDebt": 5.0}}
+    inc = {2025: {"operatingIncome": None, "incomeBeforeTax": 10.0, "interestExpense": -3.0}}
+    libre._completer_lignes(inc, bal)
+    assert bal[2025]["totalDebt"] == 7.0
+    assert inc[2025]["operatingIncome"] == 13.0
+    # Quand la source publie la donnee, elle n'est jamais remplacee.
+    bal2 = {2025: {"totalDebt": 9.0, "shortTermDebt": 2.0, "longTermDebt": 5.0}}
+    libre._completer_lignes({}, bal2)
+    assert bal2[2025]["totalDebt"] == 9.0
