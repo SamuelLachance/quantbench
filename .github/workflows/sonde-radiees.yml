@@ -1,0 +1,37 @@
+name: Sonde radiations SEC (temporaire)
+
+# Diagnostic ponctuel : lit les avis 25-NSE de la SEC depuis un runner GitHub et
+# affiche un echantillon. Aucune ecriture. A supprimer apres usage.
+on:
+  push:
+    branches: [feat/migration-sources-libres]
+
+permissions:
+  contents: read
+
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
+        with:
+          python-version: "3.12"
+      - name: Installer les dependances
+        run: pip install -q -r requirements.txt
+      - name: Radiations (fenetre de 90 jours)
+        env:
+          QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python - <<'PY'
+          from datetime import date, timedelta
+          from quantbench.data import libre
+          debut = (date.today() - timedelta(days=120)).isoformat()
+          fin = (date.today() - timedelta(days=90)).isoformat()
+          r = libre.societes_radiees(debut, fin)
+          print("radiees (ticker Yahoo) :", len(r))
+          for k in list(r)[:25]:
+              print(" ", k, r[k])
+          PY
