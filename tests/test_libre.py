@@ -154,8 +154,40 @@ def test_nouvelles_normalisees_format_fmp(monkeypatch):
     assert n[1]["pubDate"] and len(n[1]["pubDate"]) == 19
 
 
-def test_societes_radiees_vide_par_construction():
-    assert libre.societes_radiees() == {}
+FORM_IDX = """Form Type   Company Name                                  CIK        Date Filed  File Name
+---------------------------------------------------------------------------------------------
+25-NSE     Example Holdings Corp                          1234567    2025-03-14  edgar/data/1234567/0001.txt
+25-NSE/A   Shell Mining Inc.                              7654321    2025-04-02  edgar/data/7654321/0002.txt
+10-K       Example Holdings Corp                          1234567    2025-03-01  edgar/data/1234567/0003.txt
+25-NSE     Vieille Societe Ltd                            1111111    2023-01-05  edgar/data/1111111/0004.txt
+"""
+
+
+def test_avis_de_radiation_lus_par_date_et_cik():
+    avis = libre.lignes_form25(FORM_IDX)
+    assert [(a["cik"], a["nom"], a["date"]) for a in avis] == [
+        (1234567, "Example Holdings Corp", "2025-03-14"),
+        (7654321, "Shell Mining Inc.", "2025-04-02"),
+        (1111111, "Vieille Societe Ltd", "2023-01-05")]
+
+
+def test_trimestres_couvrent_l_intervalle():
+    assert libre._trimestres("2024-11-20", "2025-02-03") == [(2024, 4), (2025, 1)]
+    assert libre._trimestres("2025-01-01", "2025-01-01") == [(2025, 1)]
+
+
+def test_radiees_par_ticker_yahoo_et_bourses_connues(monkeypatch):
+    monkeypatch.setattr(libre, "_avis_form25", lambda d, f: [
+        {"cik": 1234567, "nom": "Example Holdings Corp", "date": "2025-03-14"},
+        {"cik": 7654321, "nom": "Shell Mining Inc.", "date": "2025-04-02"}])
+    dossiers = {1234567: [("EXH", "Nasdaq"), ("EXH-P", "OTC")],
+                7654321: [("BRK.B", "NYSE")]}
+    monkeypatch.setattr(libre, "_soumissions", lambda cik: dossiers[cik])
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    r = libre.societes_radiees("2024-12-01", "2026-01-01")
+    assert set(r) == {"EXH", "BRK-B"}, r                # OTC ecarte : hors univers
+    assert r["EXH"] == {"date": "2025-03-14", "exchange": "NASDAQ", "name": "Example Holdings Corp"}
+    assert r["BRK-B"]["exchange"] == "NYSE"
 
 
 def test_interface_identique_au_fournisseur_precedent():

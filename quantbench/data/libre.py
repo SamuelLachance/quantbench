@@ -17,8 +17,7 @@ Limites connues, a afficher et a mesurer :
   * Aucun titre OTC. Yahoo ne fournit pas les comptes des titres OTC (0 titre sur 14
     tires au hasard parmi 8 298), et aucune liste OTC gratuite n'est exploitable.
   * Quatre a cinq exercices d'etats, au lieu de six : c'est la profondeur de Yahoo.
-  * Aucune liste de societes radiees : la validation historique ne peut pas corriger
-    le biais du survivant tant qu'une source gratuite ne la fournit pas.
+  * Radiations : avis 25-NSE de la SEC, avec la date de depot de l'avis.
 """
 
 import csv
@@ -29,6 +28,7 @@ import re
 
 import requests
 
+from . import edgar as _edgar
 from . import fmp as _fmp
 from . import market as _market
 
@@ -222,10 +222,89 @@ def screener(exchanges=("NASDAQ",)):
     return out
 
 
-def societes_radiees():
-    """Aucune source gratuite ne liste les radiations datees : retour vide, et la
-    validation historique refuse alors d'ecrire, par construction."""
-    return {}
+SEC_INDEX = "https://www.sec.gov/Archives/edgar/full-index/{annee}/QTR{trimestre}/form.idx"
+SEC_SOUMISSIONS = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+_BOURSES_SEC = {"NYSE": "NYSE", "Nasdaq": "NASDAQ", "NYSE American": "AMEX",
+                "NYSE Arca": "NYSEARCA", "Cboe": "CBOE", "BATS": "CBOE"}
+_DATE_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _trimestres(debut, fin):
+    """(annee, trimestre) couvrant l'intervalle [debut, fin], dates ISO."""
+    a, t = int(debut[:4]), (int(debut[5:7]) - 1) // 3 + 1
+    fin_a, fin_t = int(fin[:4]), (int(fin[5:7]) - 1) // 3 + 1
+    out = []
+    while (a, t) <= (fin_a, fin_t):
+        out.append((a, t))
+        a, t = (a + 1, 1) if t == 4 else (a, t + 1)
+    return out
+
+
+def lignes_form25(texte):
+    """Avis de radiation (25-NSE) d'un fichier form.idx de la SEC.
+
+    Chaque ligne porte : type, raison sociale (plusieurs mots), CIK, date de depot,
+    nom de fichier. On repere la date, puis le CIK juste avant elle : cette lecture
+    ne depend pas de la largeur des colonnes."""
+    out = []
+    for ligne in texte.splitlines():
+        m = ligne.split()
+        if len(m) < 5 or not m[0].startswith("25-NSE"):
+            continue
+        i = next((k for k, x in enumerate(m) if _DATE_ISO.fullmatch(x)), None)
+        if i is None or i < 3 or not m[i - 1].isdigit():
+            continue
+        out.append({"cik": int(m[i - 1]), "nom": " ".join(m[1:i - 1]), "date": m[i]})
+    return out
+
+
+def _avis_form25(debut, fin):
+    """Tous les avis 25-NSE deposes entre debut et fin, par trimestre d'index."""
+    avis = []
+    for a, t in _trimestres(debut, fin):
+        r = requests.get(SEC_INDEX.format(annee=a, trimestre=t),
+                         headers=_edgar._UA, timeout=600)
+        if r.status_code == 404:              # trimestre pas encore publie
+            continue
+        r.raise_for_status()
+        avis += [x for x in lignes_form25(r.text) if debut <= x["date"] <= fin]
+    return avis
+
+
+def _soumissions(cik):
+    """Tickers et places d'une societe, d'apres son dossier SEC."""
+    r = requests.get(SEC_SOUMISSIONS.format(cik=cik), headers=_edgar._UA, timeout=_TIMEOUT)
+    r.raise_for_status()
+    j = r.json()
+    return list(zip(j.get("tickers") or [], j.get("exchanges") or []))
+
+
+def societes_radiees(debut=None, fin=None):
+    """Societes radiees, par ticker Yahoo : {symbole: {date, exchange, name}}.
+
+    Source : les avis de radiation 25-NSE de la SEC (publics, gratuits). La date
+    retenue est celle du depot de l'avis, qui precede la radiation effective de
+    quelques jours. Les avis de moins de trois mois sont ecartes : un depot recent
+    peut etre annule. Le ticker et la place viennent du dossier SEC de la societe."""
+    import time
+    from datetime import date as _date, timedelta
+    if fin is None:
+        fin = (_date.today() - timedelta(days=90)).isoformat()
+    if debut is None:
+        debut = (_date.today() - timedelta(days=760)).isoformat()   # ~24 mois + marge
+    out = {}
+    vus = {}
+    for avis in _avis_form25(debut, fin):
+        cik = avis["cik"]
+        if cik not in vus:
+            vus[cik] = _soumissions(cik)
+            time.sleep(0.12)                                   # sous 10 requetes/s
+        for ticker, place in vus[cik]:
+            bourse = _BOURSES_SEC.get(place)
+            if bourse and ticker:
+                out.setdefault(symbole_yahoo(ticker, bourse),
+                               {"date": avis["date"], "exchange": bourse, "name": avis["nom"]})
+    return out
 
 
 def completer_screener(sr, prof):
