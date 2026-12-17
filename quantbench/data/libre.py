@@ -25,6 +25,7 @@ import datetime as _dt
 import functools
 import io
 import re
+import time
 
 import requests
 
@@ -112,6 +113,25 @@ def _telecharger_json(url):
     r = requests.get(url, headers=_UA, timeout=_TIMEOUT)
     r.raise_for_status()
     return r.json()
+
+
+_MOTIFS_TRANSITOIRES = ("Invalid Crumb", "401", "429", "Too Many Requests",
+                        "Unauthorized", "timed out", "Connection")
+
+
+def _avec_relance(appel, essais=4):
+    """Relance un appel yfinance quand Yahoo le refuse de facon transitoire.
+
+    Sous charge parallele, Yahoo renvoie parfois un « Invalid Crumb » (401) ou une
+    limitation de debit (429) : la reponse suivante est en general bonne."""
+    for essai in range(essais):
+        try:
+            return appel()
+        except Exception as exc:                              # noqa: BLE001
+            transitoire = any(m in str(exc) for m in _MOTIFS_TRANSITOIRES)
+            if essai == essais - 1 or not transitoire:
+                raise
+            time.sleep(1.5 * (2 ** essai))
 
 
 @functools.lru_cache(maxsize=4096)
@@ -380,7 +400,7 @@ def _completer_lignes(inc, bal):
 
 def _devise_des_etats(symbole, t):
     try:
-        devise = (t.info or {}).get("financialCurrency")
+        devise = (_avec_relance(lambda: t.info or {})).get("financialCurrency")
     except Exception as exc:                                  # noqa: BLE001
         raise FournisseurInjoignable(f"{symbole} : devise indisponible ({exc})") from exc
     return devise or _devise_par_suffixe(symbole)
@@ -393,7 +413,7 @@ def statements(symbol, limit=6):
     vide, et la chaine aval le traite comme une absence de comptes."""
     try:
         t = _yf(symbol)
-        inc, bal, cf = t.income_stmt, t.balance_sheet, t.cashflow
+        inc, bal, cf = _avec_relance(lambda: (t.income_stmt, t.balance_sheet, t.cashflow))
     except Exception as exc:                                  # noqa: BLE001
         raise FournisseurInjoignable(f"{symbol} : {type(exc).__name__}: {exc}") from exc
     devise = _devise_des_etats(symbol, t)
@@ -416,7 +436,7 @@ def statements(symbol, limit=6):
 
 def _info(symbole):
     try:
-        return _yf(symbole).info or {}
+        return _avec_relance(lambda: _yf(symbole).info or {})
     except Exception:                                         # noqa: BLE001
         return {}
 
@@ -519,7 +539,7 @@ def _date_nouvelle(valeur):
 def news(symbol, limit=8):
     """Nouvelles au format de fmp.news : {title, publisher, url, pubDate}."""
     try:
-        items = _yf(symbol).news or []
+        items = _avec_relance(lambda: _yf(symbol).news or [])
     except Exception:                                         # noqa: BLE001
         return []
     out = []
