@@ -271,3 +271,45 @@ def test_une_panne_fait_refuser_la_fusion(monkeypatch, tmp_path, cle):
          "assignes": syms, "acheves": 100, cle: syms[:10]}), encoding="utf-8")
     with pytest.raises(bs.ShardManquant, match="panne du fournisseur"):
         bs.combine_shards(1)
+
+
+def test_la_dette_a_douze_mois_se_deduit():
+    bal = {1: {"totalDebt": 10.0, "_dette_longue_et_location": 7.0, "totalAssets": 50.0},
+           2: {"totalAssets": 50.0}, 3: {}}
+    libre._completer_lignes({}, bal)
+    assert bal[1]["shortTermDebt"] == 3.0
+    assert bal[2]["shortTermDebt"] == 0.0 and bal[2]["totalDebt"] == 0.0
+    assert bal[3].get("shortTermDebt") is None           # bilan absent : rien a deduire
+
+
+def _faits(annees, actif=100.0):
+    f = lambda a, v, flux: {"form": "10-K", "end": f"{a}-12-31", "filed": f"{a + 1}-02-01",
+                            "val": v, **({"start": f"{a}-01-01"} if flux else {})}
+    u = lambda v, flux: {"units": {"USD": [f(a, v + a - 2020, flux) for a in annees]}}
+    trimestre = {"form": "10-K", "start": "2021-10-01", "end": "2021-12-31",
+                 "filed": "2022-02-01", "val": 1.0}
+    ni = u(5.0, True)
+    ni["units"]["USD"].append(trimestre)
+    return {"facts": {"us-gaap": {"NetIncomeLoss": ni, "Assets": u(actif, False),
+                                  "Revenues": u(50.0, True),
+                                  "PaymentsToAcquirePropertyPlantAndEquipment": u(3.0, True)}}}
+
+
+def test_l_archive_sec_complete_sans_remplacer():
+    from quantbench.data import sec_bloc
+    sec = sec_bloc.etats_depuis_faits(_faits(range(2018, 2026)))
+    assert sec["income"][2021]["netIncome"] == 6.0             # le trimestre est ignore
+    assert sec["cashflow"][2020]["capitalExpenditure"] == -3.0
+    yahoo = lambda: {"income": {a: {"netIncome": 5.0 + a - 2020, "reportedCurrency": "USD"}
+                                for a in range(2022, 2026)},
+                     "balance": {a: {"totalAssets": 100.0 + a - 2020}
+                                 for a in range(2022, 2026)}, "cashflow": {}}
+    e = sec_bloc.completer(yahoo(), sec)
+    assert sorted(e["income"]) == list(range(2020, 2026))
+    assert e["income"][2021]["source"] == "SEC" and "source" not in e["income"][2022]
+    # Un autre emetteur sous le meme ticker, ou une autre devise : rien n'est ajoute.
+    autre = sec_bloc.etats_depuis_faits(_faits(range(2018, 2026), actif=900.0))
+    assert len(sec_bloc.completer(yahoo(), autre)["income"]) == 4
+    cad = yahoo()
+    cad["income"][2025]["reportedCurrency"] = "CAD"
+    assert len(sec_bloc.completer(cad, sec)["income"]) == 4

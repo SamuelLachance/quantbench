@@ -20,6 +20,8 @@ Limites connues, a afficher et a mesurer :
 
 import datetime as _dt
 import functools
+import json
+import os
 import re
 import threading
 import time
@@ -29,6 +31,7 @@ import requests
 from . import edgar as _edgar
 from . import fmp as _fmp
 from . import market as _market
+from . import sec_bloc
 
 _TIMEOUT = 30
 _UA = {"User-Agent": "QuantBench/1.0 (+https://github.com/SamuelLachance/quantbench)"}
@@ -76,6 +79,7 @@ _MAP_BAL = {
     # Dette exigible a douze mois (mur de refinancement, d8). La part de location
     # financiere courante est lue separement, comme dans le format d'origine.
     "shortTermDebt": ("Current Debt",),
+    "_dette_longue_et_location": ("Long Term Debt And Capital Lease Obligation",),
     "_dette_et_location_courantes": ("Current Debt And Capital Lease Obligation",),
     "capitalLeaseObligationsCurrent": ("Current Capital Lease Obligation",),
 }
@@ -500,6 +504,16 @@ def _completer_lignes(inc, bal):
         if ligne.get("shortTermDebt") is None and ensemble is not None:
             # La location y est deja comprise : la compter a part la doublerait.
             ligne["shortTermDebt"], ligne["capitalLeaseObligationsCurrent"] = ensemble, 0.0
+        longue = ligne.pop("_dette_longue_et_location", None)
+        if ligne.get("shortTermDebt") is None:
+            # Yahoo omet une ligne nulle. La part a douze mois est ce qui reste de la dette
+            # totale une fois la part longue retiree ; sans aucune dette, elle est nulle.
+            longue = longue if longue is not None else ligne.get("longTermDebt")
+            if ligne.get("totalDebt") is not None:
+                ligne["shortTermDebt"] = max(0.0, ligne["totalDebt"] - (longue or 0.0))
+                ligne["capitalLeaseObligationsCurrent"] = 0.0
+            elif longue is None and ligne.get("totalAssets") is not None:
+                ligne["shortTermDebt"] = ligne["totalDebt"] = 0.0
         if ligne.get("totalDebt") is None:
             morceaux = [ligne.get("shortTermDebt"), ligne.get("longTermDebt")]
             if any(m is not None for m in morceaux):
@@ -551,7 +565,21 @@ def _etats(symbole, limite, periode="annual"):
 def statements(symbol, limit=6):
     """Meme contrat que fmp.statements. Leve FournisseurInjoignable si le TRANSPORT
     echoue ; un vide rendu ici est une absence constatee."""
-    return _etats(symbol, limit)
+    out = _etats(symbol, limit)
+    sec = _etats_sec().get(symbol)
+    return sec_bloc.completer(out, sec, limit) if sec else out
+
+
+@functools.lru_cache(maxsize=1)
+def _etats_sec():
+    """Historique SEC prepare en amont du build (voir sec_bloc), ou rien."""
+    chemin = os.environ.get("QUANTBENCH_ETATS_SEC")
+    if not chemin:
+        return {}
+    with open(chemin, encoding="utf-8") as f:
+        brut = json.load(f)
+    return {t: {k: {int(a): l for a, l in e[k].items()}
+                for k in ("income", "balance", "cashflow")} for t, e in brut.items()}
 
 
 def trimestres(symbol, limit=4):
