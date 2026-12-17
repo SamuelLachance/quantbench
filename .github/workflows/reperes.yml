@@ -45,7 +45,6 @@ jobs:
 
       - name: Mesurer les repères sur l'univers
         env:
-          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
         run: python scripts/build_industry_stats.py --par-groupe 40
 
       - name: Vérifier que les invariants tiennent toujours

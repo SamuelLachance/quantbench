@@ -51,7 +51,6 @@ jobs:
 
       - name: Confronter la note aux faits
         env:
-          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"
           # Les entrees passent par l'ENVIRONNEMENT, jamais par `${{ }}` dans un

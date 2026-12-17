@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 5 jobs parallèles : chacun valorise ~1/5 de l'univers (NASDAQ+NYSE+Canada+OTC).
+  # 5 jobs parallèles : chacun valorise ~1/5 de l'univers (NASDAQ+NYSE+AMEX+Cboe+Canada).
   # Partition stable par crc32(ticker) — chaque job reste bien sous le plafond 6h.
   build:
     runs-on: ubuntu-latest
@@ -52,13 +52,12 @@ jobs:
         run: pip install -r requirements.txt
       - name: Build shard ${{ matrix.shard }}/5
         env:
-          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
           QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"
         run: >
           python scripts/build_site_fmp.py
-          --exchanges NASDAQ,NYSE,CBOE,TSX,TSXV,OTC
+          --exchanges NASDAQ,NYSE,AMEX,CBOE,TSX,TSXV
           --shard ${{ matrix.shard }}/5 --workers 24
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with:
