@@ -353,3 +353,12 @@ def test_une_radiee_est_notee_sans_cours_et_comptee_perdue(monkeypatch):
     r = v.evaluer("MORT", {"exchange": "NYSE", "name": "Mort"}, "2024-12-17",
                   {"MORT": {"date": "2025-06-01"}}, comptes=comptes)
     assert r and r["issue"] == "radiee" and r["rendement"] == -1.0 and r["grade"]
+
+
+def test_l_univers_prepare_evite_tout_appel(monkeypatch, tmp_path):
+    import json
+    f = tmp_path / "u.json"
+    f.write_text(json.dumps({"A": {"exchange": "NYSE"}, "B": {"exchange": "OTC"}}))
+    monkeypatch.setenv("QUANTBENCH_UNIVERS", str(f))
+    monkeypatch.setattr(libre, "_ecran", lambda *a: pytest.fail("appel a Yahoo"))
+    assert set(libre.screener(("NYSE",))) == {"A"}

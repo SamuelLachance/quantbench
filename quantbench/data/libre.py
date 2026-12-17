@@ -275,7 +275,14 @@ def classement(regions=("us", "ca")):
 def screener(exchanges=("NASDAQ",)):
     """Meme contrat que fmp.screener, en quelques centaines d'appels pour tout l'univers.
 
-    Le beta n'y figure pas : `completer_screener` le lit sur le profil du titre."""
+    Le beta n'y figure pas : `completer_screener` le lit sur le profil du titre.
+
+    L'univers se lit UNE fois par build : `QUANTBENCH_UNIVERS` designe le fichier prepare
+    en amont. Relu par chaque etape, il epuisait a lui seul le debit tolere par Yahoo."""
+    chemin = os.environ.get("QUANTBENCH_UNIVERS")
+    if chemin:
+        with open(chemin, encoding="utf-8") as f:
+            return {s: r for s, r in json.load(f).items() if r["exchange"] in exchanges}
     classes = classement()
     uni = {}
     for sym, r in univers(exchanges).items():
@@ -848,3 +855,12 @@ def octets_consommes():
 
 def reinitialiser_les_octets():
     return None
+
+
+if __name__ == "__main__":                                # python -m quantbench.data.libre F
+    import sys
+    tout = screener(tuple(_PLACES))
+    with open(sys.argv[1], "w", encoding="utf-8") as fichier:
+        json.dump(tout, fichier)
+    print(f"univers : {len(tout)} titres, "
+          f"{sum(not r['industry'] for r in tout.values())} sans industrie")

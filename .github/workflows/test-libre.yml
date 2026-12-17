@@ -8,7 +8,7 @@ concurrency:
   group: essai-libre
   cancel-in-progress: true
 jobs:
-  sec:
+  preparation:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -18,11 +18,14 @@ jobs:
       - run: pip install -r requirements.txt
       - env:
           QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
-        run: python -m quantbench.data.sec_bloc etats_sec.json && ls -l companyfacts.zip etats_sec.json
+        run: |
+          mkdir prepare
+          python -m quantbench.data.sec_bloc prepare/etats_sec.json
+          python -m quantbench.data.libre prepare/univers.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with: {name: etats-sec, path: etats_sec.json, retention-days: 3}
+        with: {name: prepare, path: prepare/, retention-days: 3}
   calibrage:
-    needs: sec
+    needs: preparation
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -31,20 +34,21 @@ jobs:
         with: {python-version: "3.12", cache: pip}
       - run: pip install -r requirements.txt pytest
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with: {name: etats-sec, path: .sec}
+        with: {name: prepare, path: .prepare}
       - env:
-          QUANTBENCH_ETATS_SEC: .sec/etats_sec.json
+          QUANTBENCH_ETATS_SEC: .prepare/etats_sec.json
+          QUANTBENCH_UNIVERS: .prepare/univers.json
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"
         run: |
-          python scripts/build_industry_stats.py --par-groupe 40
           python scripts/build_risk_stats.py --limite 5000
+          python scripts/build_industry_stats.py --par-groupe 40
           mkdir cal && cp quantbench/valuation/industry_stats.json quantbench/risk/risk_calibration.json cal/
           python -m pytest tests -q || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: {name: calibrage, path: cal/, retention-days: 7}
   build:
-    needs: [sec, calibrage]
+    needs: [preparation, calibrage]
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -57,12 +61,13 @@ jobs:
         with: {python-version: "3.12", cache: pip}
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with: {name: etats-sec, path: .sec}
+        with: {name: prepare, path: .prepare}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with: {name: calibrage, path: .cal}
       - run: cp .cal/industry_stats.json quantbench/valuation/ && cp .cal/risk_calibration.json quantbench/risk/
       - env:
-          QUANTBENCH_ETATS_SEC: .sec/etats_sec.json
+          QUANTBENCH_ETATS_SEC: .prepare/etats_sec.json
+          QUANTBENCH_UNIVERS: .prepare/univers.json
           QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"

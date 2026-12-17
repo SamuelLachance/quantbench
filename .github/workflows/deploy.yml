@@ -35,7 +35,7 @@ concurrency:
 jobs:
   # 5 jobs parallèles : chacun valorise ~1/5 de l'univers (NASDAQ+NYSE+AMEX+Cboe+Canada+OTC).
   # Partition stable par crc32(ticker) — chaque job reste bien sous le plafond 6h.
-  sec:
+  preparation:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -45,11 +45,14 @@ jobs:
       - run: pip install -r requirements.txt
       - env:
           QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
-        run: python -m quantbench.data.sec_bloc etats_sec.json && ls -l companyfacts.zip etats_sec.json
+        run: |
+          mkdir prepare
+          python -m quantbench.data.sec_bloc prepare/etats_sec.json
+          python -m quantbench.data.libre prepare/univers.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with: {name: etats-sec, path: etats_sec.json, retention-days: 3}
+        with: {name: prepare, path: prepare/, retention-days: 3}
   build:
-    needs: sec
+    needs: preparation
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -64,14 +67,15 @@ jobs:
           cache: pip
       - name: Dépendances
         run: pip install -r requirements.txt
-      - name: Historique SEC
+      - name: Univers et historique SEC
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with: {name: etats-sec, path: .sec}
+        with: {name: prepare, path: .prepare}
       - name: Build shard ${{ matrix.shard }}/5
         env:
           QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
           PYTHONPATH: ${{ github.workspace }}
-          QUANTBENCH_ETATS_SEC: .sec/etats_sec.json
+          QUANTBENCH_ETATS_SEC: .prepare/etats_sec.json
+          QUANTBENCH_UNIVERS: .prepare/univers.json
           PYTHONUNBUFFERED: "1"
         run: >
           python scripts/build_site_fmp.py
