@@ -43,6 +43,7 @@ MIN_OBS = 5                     # au-dessous, l'industrie retombe sur son secteu
 def mesure(sym, sr):
     """Mesures brutes d'une societe : aucun jugement, uniquement des ratios."""
     try:
+        sr = fmp.completer_screener(sr, fmp.profile(sym))     # beta
         e = fmp.statements(sym, limit=4)
         F = fmp.financials_from_fmp(e)
         f = fmp.fundamentals_from_fmp(sym, sr, e, {})
@@ -113,16 +114,6 @@ def agrege(groupe):
 
 def main(par_groupe=40):
     uni = fmp.screener(["NASDAQ", "NYSE", "AMEX", "CBOE", "TSX", "TSXV"])
-    # L'univers libre ne porte ni secteur, ni industrie, ni capitalisation : on les lit
-    # sur le profil de chaque titre, une fois, avant de grouper et d'echantillonner.
-    def _enrichir(item):
-        sym, sr = item
-        try:
-            return sym, fmp.completer_screener(sr, fmp.profile(sym))
-        except Exception:                                   # noqa: BLE001
-            return sym, sr
-    with cf.ThreadPoolExecutor(max_workers=6) as ex:
-        uni = dict(ex.map(_enrichir, uni.items()))
     par_ind = {}
     for s, r in uni.items():
         ind = r.get("industry")

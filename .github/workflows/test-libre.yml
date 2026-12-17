@@ -1,39 +1,43 @@
-name: Test des reperes sectoriels, fournisseur libre (temporaire)
-
-# Mesure des reperes sur l'univers libre, sur la branche de migration. Rien n'est
-# publie : le fichier produit est seulement remis en artefact. A supprimer ensuite.
+name: Essai complet sans publication (temporaire)
 on:
   push:
     branches: [feat/migration-sources-libres]
-  workflow_dispatch:
-
 permissions:
   contents: read
-
+concurrency:
+  group: essai-libre
+  cancel-in-progress: true
 jobs:
-  reperes:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Dependances
-        run: pip install -r requirements.txt
-      - name: Mesurer les reperes (fournisseur libre)
-        env:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements.txt
+      - env:
           QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"
-        run: python scripts/build_industry_stats.py --par-groupe 40
-      - name: Invariants sur la mesure
+        run: python scripts/build_site_fmp.py --exchanges NASDAQ,NYSE,AMEX,CBOE,TSX,TSXV,OTC --shard ${{ matrix.shard }}/5 --workers 12
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: {name: "shard-${{ matrix.shard }}", path: app/us/, retention-days: 3}
+  controle:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: {python-version: "3.12"}
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with: {pattern: shard-*, path: app/us, merge-multiple: true}
+      - env: {PYTHONPATH: "${{ github.workspace }}"}
         run: |
-          pip install -q pytest
-          python -m pytest tests/ -q || true
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
-        with:
-          name: reperes-libre
-          path: quantbench/valuation/industry_stats.json
-          retention-days: 3
+          python scripts/build_site_fmp.py --combine 5
+          python scripts/check_build.py

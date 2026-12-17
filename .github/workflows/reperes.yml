@@ -44,7 +44,6 @@ jobs:
       - run: pip install -r requirements.txt
 
       - name: Mesurer les repères sur l'univers
-        env:
         run: python scripts/build_industry_stats.py --par-groupe 40
 
       - name: Vérifier que les invariants tiennent toujours

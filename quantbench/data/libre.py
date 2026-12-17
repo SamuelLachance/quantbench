@@ -5,7 +5,7 @@ de donnees, memes champs — si bien que toute la chaine aval (normalisation, ro
 risque, forensique, validation) reste inchangee. Aucune cle, aucun abonnement.
 
 Sources, toutes publiques :
-  univers              Nasdaq Trader (NASDAQ, NYSE, AMEX, Cboe) et annuaire TMX (TSX, TSXV)
+  univers              screener Yahoo : NASDAQ, NYSE, AMEX, Cboe, gre a gre, TSX, TSXV
   etats financiers     Yahoo Finance via yfinance, renommes aux champs FMP
   profil, cours,       Yahoo Finance via yfinance (secteur, industrie, capitalisation,
   beta, devise                                    beta, cours, devise des etats)
@@ -14,16 +14,12 @@ Sources, toutes publiques :
   taux de change       API chart de Yahoo (market.fx_to_usd)
 
 Limites connues, a afficher et a mesurer :
-  * Aucun titre OTC. Yahoo ne fournit pas les comptes des titres OTC (0 titre sur 14
-    tires au hasard parmi 8 298), et aucune liste OTC gratuite n'est exploitable.
   * Quatre a cinq exercices d'etats, au lieu de six : c'est la profondeur de Yahoo.
   * Radiations : avis 25-NSE de la SEC, avec la date de depot de l'avis.
 """
 
-import csv
 import datetime as _dt
 import functools
-import io
 import re
 import threading
 import time
@@ -37,15 +33,9 @@ from . import market as _market
 _TIMEOUT = 30
 _UA = {"User-Agent": "QuantBench/1.0 (+https://github.com/SamuelLachance/quantbench)"}
 
-NASDAQ_TRADER = "https://www.nasdaqtrader.com/dynamic/symdir/"
-TMX_DIRECTORY = "https://www.tsx.com/json/company-directory/search/{bourse}/{lettre}"
-_LETTRES = "abcdefghijklmnopqrstuvwxyz"
 
-# Code de bourse de la liste « otherlisted » de Nasdaq Trader -> nom de place.
-_AUTRES_BOURSES = {"A": "AMEX", "N": "NYSE", "P": "NYSEARCA", "Z": "CBOE", "V": "IEX"}
 _BOURSES_CANADA = ("TSX", "TSXV")
 _SUFFIXE = {"TSX": ".TO", "TSXV": ".V"}
-_DEVISE_PAR_BOURSE = {"TSX": "CAD", "TSXV": "CAD"}
 
 # Champs FMP -> libelles Yahoo possibles, par ordre de preference.
 _MAP_INC = {
@@ -104,18 +94,6 @@ class FournisseurInjoignable(_fmp.FournisseurInjoignable):
 # --------------------------------------------------------------------------- #
 # Telechargements
 # --------------------------------------------------------------------------- #
-def _telecharger_texte(url):
-    r = requests.get(url, headers=_UA, timeout=_TIMEOUT)
-    r.raise_for_status()
-    return r.text
-
-
-def _telecharger_json(url):
-    r = requests.get(url, headers=_UA, timeout=_TIMEOUT)
-    r.raise_for_status()
-    return r.json()
-
-
 _MOTIFS_TRANSITOIRES = ("Invalid Crumb", "401", "429", "Too Many Requests",
                         "Unauthorized", "timed out", "Connection")
 
@@ -160,45 +138,6 @@ def _yf(symbole):
 # --------------------------------------------------------------------------- #
 # Univers : listes officielles, sans cle
 # --------------------------------------------------------------------------- #
-def _lire_table(texte, separateur):
-    lignes = [ligne for ligne in texte.splitlines()
-              if ligne and not ligne.startswith("File Creation")]
-    return list(csv.DictReader(io.StringIO("\n".join(lignes)), delimiter=separateur))
-
-
-def lignes_nasdaq(texte):
-    """Titres du fichier nasdaqlisted : NASDAQ. ETF et lignes de test exclus."""
-    out = []
-    for r in _lire_table(texte, "|"):
-        sym = (r.get("Symbol") or "").strip()
-        if not sym or r.get("Test Issue") == "Y" or r.get("ETF") == "Y":
-            continue
-        out.append({"symbol": sym, "name": r.get("Security Name"), "exchange": "NASDAQ"})
-    return out
-
-
-def lignes_autres(texte):
-    """Titres du fichier otherlisted : NYSE, AMEX, Cboe... ETF et tests exclus."""
-    out = []
-    for r in _lire_table(texte, "|"):
-        sym = (r.get("ACT Symbol") or "").strip()
-        bourse = _AUTRES_BOURSES.get((r.get("Exchange") or "").strip())
-        if not sym or not bourse or r.get("Test Issue") == "Y" or r.get("ETF") == "Y":
-            continue
-        out.append({"symbol": sym, "name": r.get("Security Name"), "exchange": bourse})
-    return out
-
-
-def lignes_tmx(charge, bourse):
-    """Une page de l'annuaire TMX (une lettre) -> lignes de la bourse demandee."""
-    out = []
-    for r in (charge or {}).get("results") or []:
-        sym = (r.get("symbol") or "").strip()
-        if sym:
-            out.append({"symbol": sym, "name": r.get("name"), "exchange": bourse})
-    return out
-
-
 # Lignes de l'annuaire canadien qui ne sont pas des actions ordinaires d'un emetteur
 # canadien : fonds negocies (ETF, fonds indiciels), certificats de depot (CDR, qui
 # cotent une societe etrangere en dollars canadiens) et lignes couvertes (Hgd/Hedged).
@@ -217,46 +156,94 @@ def _devise_par_suffixe(symbole):
     return "USD"
 
 
-def univers(exchanges=("NASDAQ", "NYSE", "AMEX", "CBOE", "TSX", "TSXV")):
-    """Titres des bourses demandees : {symbole_yahoo: {name, exchange, currency}}.
+# Places Yahoo (region, codes). OID porte une partie des ADR de gre a gre, dont Nestle ;
+# yfinance ne la declare pas, d'ou son ajout explicite dans `_requete`.
+_PLACES = {"NASDAQ": ("us", ("NMS", "NGM", "NCM")), "NYSE": ("us", ("NYQ",)),
+           "AMEX": ("us", ("ASE",)), "CBOE": ("us", ("BTS",)),
+           "OTC": ("us", ("PNK", "OQB", "OQX", "OID")),
+           "TSX": ("ca", ("TOR",)), "TSXV": ("ca", ("VAN",))}
+# Le marche PNK approche a lui seul le plafond : on le lit par tranches de cours.
+_TRANCHES = {"PNK": (("lt", ("intradayprice", 0.1)), ("btwn", ("intradayprice", 0.1, 5)),
+                     ("gt", ("intradayprice", 5)))}
+_PLAFOND_ECRAN = 9000        # au-dela de 10 000 lignes, Yahoo ressert la premiere page
 
-    Les preferentielles et les derives (bons, droits, unites) sont exclus avec les
-    memes regles que pour le fournisseur precedent."""
-    demandees = set(exchanges)
-    lignes = []
-    if "NASDAQ" in demandees:
-        lignes += lignes_nasdaq(_telecharger_texte(NASDAQ_TRADER + "nasdaqlisted.txt"))
-    if demandees & {"NYSE", "AMEX", "CBOE"}:
-        lignes += lignes_autres(_telecharger_texte(NASDAQ_TRADER + "otherlisted.txt"))
-    for bourse in _BOURSES_CANADA:
-        if bourse in demandees:
-            for lettre in _LETTRES:
-                lignes += lignes_tmx(_telecharger_json(TMX_DIRECTORY.format(
-                    bourse=bourse.lower(), lettre=lettre)), bourse)
+
+def _requete(region, *filtres):
+    from yfinance import EquityQuery as Q
+    from yfinance.const import EQUITY_SCREENER_EQ_MAP as champs
+    champs["exchange"]["us"].add("OID")
+    return Q("and", [Q("eq", ["region", region])] + [Q(op, list(v)) for op, v in filtres])
+
+
+def _ecran(region, *filtres):
+    """Toutes les lignes d'une requete du screener Yahoo, ou une erreur.
+
+    Une pagination incomplete ampute l'univers SANS RIEN CASSER : on compare donc le
+    nombre de lignes distinctes au total annonce, et on refuse un ecart."""
+    import yfinance as yf
+    q, out, depart, total = _requete(region, *filtres), {}, 0, 1
+    while depart < total:
+        r = _avec_relance(lambda: yf.screen(q, size=250, offset=depart,
+                                            sortField="ticker", sortAsc=True))
+        total, lignes = r.get("total") or 0, r.get("quotes") or []
+        if total > _PLAFOND_ECRAN:
+            raise FournisseurInjoignable(f"screener : {total} lignes, requete a decouper")
+        if not lignes:
+            break
+        out.update({x["symbol"]: x for x in lignes})
+        depart += len(lignes)
+    if len(out) < 0.98 * total:
+        raise FournisseurInjoignable(f"screener : {len(out)} lignes lues sur {total}")
+    return out
+
+
+def univers(exchanges=tuple(_PLACES)):
+    """Actions cotees : {symbole: {name, exchange, currency, price, market_cap}}."""
     out = {}
-    for r in lignes:
-        if r["exchange"] not in demandees:
-            continue
-        sym = symbole_yahoo(r["symbol"], r["exchange"])
-        if _fmp._is_preferred(sym, r["name"]) or _fmp._est_un_derive(sym, r["name"]):
-            continue
-        if r["exchange"] in _BOURSES_CANADA and _NON_ORDINAIRE.search(r["name"] or ""):
-            continue
-        out.setdefault(sym, {"name": r["name"], "exchange": r["exchange"],
-                             "currency": _DEVISE_PAR_BOURSE.get(r["exchange"], "USD")})
+    for bourse in exchanges:
+        region, codes = _PLACES[bourse]
+        for code in codes:
+            lignes = {}
+            for tranche in _TRANCHES.get(code, (None,)):
+                lignes.update(_ecran(region, ("eq", ("exchange", code)),
+                                     *([tranche] if tranche else [])))
+            for sym, x in lignes.items():
+                nom = x.get("longName") or x.get("shortName") or ""
+                if x.get("quoteType") != "EQUITY" or _fmp._is_preferred(sym, nom) \
+                        or _fmp._est_un_derive(sym, nom):
+                    continue
+                if bourse in _BOURSES_CANADA and _NON_ORDINAIRE.search(nom):
+                    continue
+                out.setdefault(sym, {"name": nom, "exchange": bourse,
+                                     "currency": x.get("currency"),
+                                     "price": _fmp._num(x.get("regularMarketPrice")),
+                                     "market_cap": _fmp._num(x.get("marketCap"))})
+    return out
+
+
+def classement(regions=("us", "ca")):
+    """{symbole: (secteur, industrie)}, lu en bloc : une requete par industrie."""
+    from yfinance.const import EQUITY_SCREENER_EQ_MAP as champs
+    out = {}
+    for secteur, industries in champs["industry"].items():
+        for ind in industries:
+            for region in regions:
+                for sym in _ecran(region, ("eq", ("industry", ind))):
+                    out[sym] = (secteur, industrie_fmp(ind))
     return out
 
 
 def screener(exchanges=("NASDAQ",)):
-    """Meme forme que fmp.screener. Secteur, industrie, cours, capitalisation et beta
-    sont completes ensuite par `completer_screener`, a partir du profil."""
-    out = {}
+    """Meme contrat que fmp.screener, en quelques centaines d'appels pour tout l'univers.
+
+    Le beta n'y figure pas : `completer_screener` le lit sur le profil du titre."""
+    classes = classement()
+    uni = {}
     for sym, r in univers(exchanges).items():
-        out[sym] = {"name": r["name"], "sector": None, "industry": None, "beta": None,
-                    "price": None, "market_cap": None,
-                    "country": "CA" if r["currency"] == "CAD" else "US",
-                    "currency": r["currency"], "exchange": r["exchange"]}
-    return out
+        secteur, industrie = classes.get(sym, (None, None))
+        uni[sym] = {**r, "sector": secteur, "industry": industrie, "beta": None,
+                    "country": None}
+    return _fmp._garder_la_ligne_principale(uni)
 
 
 SEC_INDEX = "https://www.sec.gov/Archives/edgar/full-index/{annee}/QTR{trimestre}/form.idx"
@@ -461,26 +448,80 @@ def _info(symbole):
 # Libelles d'industrie Yahoo qui ne portent pas le nom du fournisseur precedent. Les
 # reperes sectoriels (valuation/industry_stats.json) sont indexes par ces noms : sans
 # cette table, une societe changerait de repere du seul fait de son fournisseur.
+# MESUREE : libelle majoritaire observe sur les titres communs aux deux fournisseurs
+# (build du 2026-12-03). Le tiret cadratin de Yahoo est normalise avant la lecture.
 _INDUSTRIE_YAHOO_VERS_FMP = {
-    "Capital Markets": "Financial - Capital Markets",
-    "Credit Services": "Financial - Credit Services",
+    "Airlines": "Airlines, Airports & Air Services",
+    "Airports & Air Services": "Airlines, Airports & Air Services",
+    "Apparel Manufacturing": "Apparel - Manufacturers",
+    "Apparel Retail": "Apparel - Retail",
+    "Auto & Truck Dealerships": "Auto - Dealerships",
+    "Auto Manufacturers": "Auto - Manufacturers",
     "Auto Parts": "Auto - Parts",
-    "Metal Fabrication": "Manufacturing - Metal Fabrication",
-    "Pollution & Treatment Controls": "Industrial - Pollution & Treatment Controls",
-    "Telecom Services": "Telecommunications Services",
-    "Specialty Chemicals": "Chemicals - Specialty",
-    "Oil & Gas E&P": "Oil & Gas Exploration & Production",
-    "Health Information Services": "Medical - Healthcare Information Services",
-    "Medical Devices": "Medical - Devices",
+    "Beverages - Brewers": "Beverages - Alcoholic",
+    "Building Materials": "Construction Materials",
+    "Building Products & Equipment": "Construction Materials",
+    "Capital Markets": "Financial - Capital Markets",
+    "Coking Coal": "Coal",
+    "Confectioners": "Food Confectioners",
+    "Credit Services": "Financial - Credit Services",
+    "Diagnostics & Research": "Medical - Diagnostics & Research",
     "Electronic Components": "Hardware, Equipment & Parts",
-    "Other Precious Metals & Mining": "Other Precious Metals",
+    "Electronics & Computer Distribution": "Technology Distributors",
+    "Farm & Heavy Construction Machinery": "Agricultural - Machinery",
+    "Farm Products": "Agricultural Farm Products",
+    "Financial Conglomerates": "Financial - Conglomerates",
+    "Financial Data & Stock Exchanges": "Financial - Data & Stock Exchanges",
+    "Footwear & Accessories": "Apparel - Footwear & Accessories",
+    "Gambling": "Gambling, Resorts & Casinos",
+    "Health Information Services": "Medical - Healthcare Information Services",
+    "Healthcare Plans": "Medical - Healthcare Plans",
+    "Home Improvement Retail": "Home Improvement",
+    "Industrial Distribution": "Industrial - Distribution",
+    "Infrastructure Operations": "Industrial - Infrastructure Operations",
+    "Insurance Brokers": "Insurance - Brokers",
+    "Internet Retail": "Specialty Retail",
+    "Lodging": "Travel Lodging",
+    "Lumber & Wood Production": "Paper, Lumber & Forest Products",
+    "Medical Care Facilities": "Medical - Care Facilities",
+    "Medical Devices": "Medical - Devices",
+    "Medical Distribution": "Medical - Distribution",
+    "Medical Instruments & Supplies": "Medical - Instruments & Supplies",
+    "Metal Fabrication": "Manufacturing - Metal Fabrication",
+    "Mortgage Finance": "Financial - Mortgages",
+    "Oil & Gas E&P": "Oil & Gas Exploration & Production",
     "Other Industrial Metals & Mining": "Industrial Materials",
+    "Other Precious Metals & Mining": "Other Precious Metals",
+    "Paper & Paper Products": "Paper, Lumber & Forest Products",
+    "Personal Services": "Personal Products & Services",
+    "Pharmaceutical Retailers": "Medical - Pharmaceuticals",
+    "Pollution & Treatment Controls": "Industrial - Pollution & Treatment Controls",
+    "Real Estate Services": "Real Estate - Services",
+    "Recreational Vehicles": "Auto - Recreational Vehicles",
+    "Resorts & Casinos": "Gambling, Resorts & Casinos",
+    "Scientific & Technical Instruments": "Hardware, Equipment & Parts",
+    "Semiconductor Equipment & Materials": "Semiconductors",
+    "Specialty Chemicals": "Chemicals - Specialty",
+    "Specialty Industrial Machinery": "Industrial - Machinery",
+    "Telecom Services": "Telecommunications Services",
+    "Textile Manufacturing": "Manufacturing - Textiles",
+    "Thermal Coal": "Coal",
+    "Tools & Accessories": "Manufacturing - Tools & Accessories",
+    "Utilities - Diversified": "Diversified Utilities",
+    "Utilities - Independent Power Producers": "Independent Power Producers",
+    "Utilities - Regulated Electric": "Regulated Electric",
+    "Utilities - Regulated Gas": "Regulated Gas",
+    "Utilities - Regulated Water": "Regulated Water",
+    "Utilities - Renewable": "Renewable Utilities",
 }
 
 
 def industrie_fmp(libelle):
-    """Libelle d'industrie dans le vocabulaire des reperes (inchange si deja present)."""
-    return _INDUSTRIE_YAHOO_VERS_FMP.get(libelle, libelle)
+    """Libelle d'industrie dans le vocabulaire des reperes."""
+    if not libelle:
+        return libelle
+    net = re.sub(r"\s*[\u2013\u2014]\s*", " - ", libelle)
+    return _INDUSTRIE_YAHOO_VERS_FMP.get(net, net)
 
 
 def profile(symbol):

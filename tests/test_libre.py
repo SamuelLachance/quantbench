@@ -12,59 +12,11 @@ import pytest
 from quantbench.data import libre
 
 
-NASDAQ_TXT = """Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares
-AAPL|Apple Inc. - Common Stock|Q|N|N|100|N|N
-SPY|SPDR S&P 500 ETF Trust|Q|N|N|100|Y|N
-ZTST|Test Corp - Common Stock|Q|Y|N|100|N|N
-BACPR|Bank Example - Preferred Stock Series B|Q|N|N|100|N|N
-File Creation Time: 1203202609:00
-"""
-
-OTHER_TXT = """ACT Symbol|Security Name|Exchange|CQS Symbol|ETF|Round Lot Size|Test Issue|NASDAQ Symbol
-BRK.B|Berkshire Hathaway Inc. Class B|N|BRK.B|N|100|N|BRK.B
-JPM|JPMorgan Chase & Co. Common Stock|N|JPM|N|100|N|N|JPM
-GLD|SPDR Gold Trust|P|GLD|Y|100|N|GLD
-AMC|AMC Example Corp.|A|AMC|N|100|N|AMC
-File Creation Time: 1203202609:00
-"""
-
-
-def test_nasdaq_exclut_etf_et_lignes_de_test():
-    tickers = [r["symbol"] for r in libre.lignes_nasdaq(NASDAQ_TXT)]
-    assert tickers == ["AAPL", "BACPR"], tickers
-    assert all(r["exchange"] == "NASDAQ" for r in libre.lignes_nasdaq(NASDAQ_TXT))
-
-
-def test_autres_bourses_codes_et_exclusions():
-    lignes = libre.lignes_autres(OTHER_TXT)
-    par_sym = {r["symbol"]: r["exchange"] for r in lignes}
-    assert par_sym == {"BRK.B": "NYSE", "JPM": "NYSE", "AMC": "AMEX"}, par_sym
-
-
 def test_symbole_yahoo_classes_et_suffixes():
     assert libre.symbole_yahoo("BRK.B", "NYSE") == "BRK-B"
     assert libre.symbole_yahoo("BBD.B", "TSX") == "BBD-B.TO"
     assert libre.symbole_yahoo("AW", "TSXV") == "AW.V"
     assert libre.symbole_yahoo("AAPL", "NASDAQ") == "AAPL"
-
-
-def test_annuaire_tmx_donne_les_lignes_de_la_bourse_demandee():
-    charge = {"results": [{"symbol": "AW", "name": "A&W"}, {"symbol": "", "name": "x"}]}
-    assert libre.lignes_tmx(charge, "TSX") == [
-        {"symbol": "AW", "name": "A&W", "exchange": "TSX"}]
-    assert libre.lignes_tmx(None, "TSX") == []
-
-
-def test_univers_applique_les_exclusions_et_les_devises(monkeypatch):
-    fichiers = {"nasdaqlisted.txt": NASDAQ_TXT, "otherlisted.txt": OTHER_TXT}
-    monkeypatch.setattr(libre, "_telecharger_texte",
-                        lambda url: fichiers[url.rsplit("/", 1)[-1]])
-    monkeypatch.setattr(libre, "_telecharger_json", lambda url: {"results": [
-        {"symbol": "AW", "name": "A&W Food Services"}]} if "/tsx/a" in url else {})
-    u = libre.univers(("NASDAQ", "NYSE", "AMEX", "TSX"))
-    assert set(u) == {"AAPL", "BRK-B", "JPM", "AMC", "AW.TO"}, sorted(u)
-    assert u["AW.TO"]["currency"] == "CAD" and u["AAPL"]["currency"] == "USD"
-    assert "BACPR" not in u          # preferentielle exclue par le nom
 
 
 def test_completer_ne_remplace_jamais_une_valeur_presente():
@@ -205,30 +157,6 @@ def test_interface_identique_au_fournisseur_precedent():
     assert issubclass(libre.FournisseurInjoignable, fmp.FournisseurInjoignable)
 
 
-def test_annuaire_canadien_ecarte_etf_cdr_et_lignes_couvertes(monkeypatch):
-    fichiers = {"nasdaqlisted.txt": NASDAQ_TXT, "otherlisted.txt": OTHER_TXT}
-    monkeypatch.setattr(libre, "_telecharger_texte",
-                        lambda url: fichiers[url.rsplit("/", 1)[-1]])
-    tmx = {"results": [
-        {"symbol": "AW", "name": "A&W Food Services of Canada Inc."},
-        {"symbol": "XGD", "name": "iShares S&P/TSX Global Gold Index ETF"},
-        {"symbol": "ABT", "name": "Abbott Labs CDR (CAD Hedged)"},
-        {"symbol": "RIC", "name": "RioCan Real Estate Investment Trust"},
-    ]}
-    monkeypatch.setattr(libre, "_telecharger_json", lambda url: tmx if "/tsx/a" in url else {})
-    u = libre.univers(("TSX",))
-    assert set(u) == {"AW.TO", "RIC.TO"}, sorted(u)   # la fiducie immobiliere reste
-
-
-def test_industries_yahoo_renommees_au_vocabulaire_des_reperes():
-    assert libre.industrie_fmp("Capital Markets") == "Financial - Capital Markets"
-    assert libre.industrie_fmp("Banks - Regional") == "Banks - Regional"   # deja commun
-    # Chaque libelle Yahoo de la table est bien remplace, et sa cible n'est pas elle-meme
-    # une cle Yahoo : la table ne peut pas chainer.
-    for yahoo, fmp_ in libre._INDUSTRIE_YAHOO_VERS_FMP.items():
-        assert fmp_ != yahoo and fmp_ not in libre._INDUSTRIE_YAHOO_VERS_FMP
-
-
 def test_dette_totale_reconstituee_et_ebit_economique_sans_publication():
     bal = {2025: {"totalDebt": None, "shortTermDebt": 2.0, "longTermDebt": 5.0}}
     inc = {2025: {"operatingIncome": None, "incomeBeforeTax": 10.0, "interestExpense": -3.0}}
@@ -239,3 +167,51 @@ def test_dette_totale_reconstituee_et_ebit_economique_sans_publication():
     bal2 = {2025: {"totalDebt": 9.0, "shortTermDebt": 2.0, "longTermDebt": 5.0}}
     libre._completer_lignes({}, bal2)
     assert bal2[2025]["totalDebt"] == 9.0
+
+
+def _faux_ecran(monkeypatch, lignes, total=None):
+    import yfinance as yf
+    def screen(q, size, offset, **_):
+        return {"total": len(lignes) if total is None else total,
+                "quotes": lignes[offset:offset + size]}
+    monkeypatch.setattr(yf, "screen", screen)
+    monkeypatch.setattr(libre, "_attendre_son_tour_yahoo", lambda: None)
+
+
+def test_une_pagination_incomplete_est_refusee(monkeypatch):
+    """Au-dela de 10 000 lignes, Yahoo ressert la premiere page : 23 % des titres de
+    gre a gre disparaissaient de l'univers sans aucune erreur."""
+    lignes = [{"symbol": f"T{i}"} for i in range(300)]
+    _faux_ecran(monkeypatch, lignes)
+    assert len(libre._ecran("us", ("eq", ("exchange", "NYQ")))) == 300
+    _faux_ecran(monkeypatch, lignes, total=400)
+    with pytest.raises(libre.FournisseurInjoignable):
+        libre._ecran("us", ("eq", ("exchange", "NYQ")))
+    _faux_ecran(monkeypatch, lignes, total=9765)
+    with pytest.raises(libre.FournisseurInjoignable):
+        libre._ecran("us", ("eq", ("exchange", "PNK")))
+
+
+def test_les_cdr_ne_sont_pas_des_actions(monkeypatch):
+    """HRMS.TO, certificat d'une fraction d'action Hermes, etait valorise comme une
+    action entiere et faisait refuser le build du site."""
+    e = lambda s, n: {"symbol": s, "longName": n, "quoteType": "EQUITY", "currency": "CAD",
+                      "regularMarketPrice": 9.2, "marketCap": 1e9}
+    monkeypatch.setattr(libre, "_ecran", lambda r, *f: {x["symbol"]: x for x in (
+        e("HRMS.TO", "Hermes International S.C.A. CDR"),
+        e("REI-UN.TO", "RioCan Real Estate Investment Trust"))})
+    u = libre.univers(("TSX",))
+    assert set(u) == {"REI-UN.TO"} and u["REI-UN.TO"]["market_cap"] == 1e9
+
+
+def test_le_gre_a_gre_couvre_toutes_ses_places(monkeypatch):
+    vus = []
+    monkeypatch.setattr(libre, "_ecran", lambda r, *f: vus.append(f[0][1][1]) or {})
+    libre.univers(("OTC",))
+    assert set(vus) == {"PNK", "OQB", "OQX", "OID"}      # OID porte Nestle
+
+
+def test_industries_dans_le_vocabulaire_des_reperes():
+    assert libre.industrie_fmp("Banks\u2014Regional") == "Banks - Regional"
+    assert libre.industrie_fmp("Oil & Gas E&P") == "Oil & Gas Exploration & Production"
+    assert libre.industrie_fmp(None) is None
