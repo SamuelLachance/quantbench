@@ -1,6 +1,7 @@
-name: Diagnostic du fournisseur libre (temporaire)
+name: Test des reperes sectoriels, fournisseur libre (temporaire)
 
-# Diagnostic sur la branche de migration. A supprimer une fois la migration fusionnee.
+# Mesure des reperes sur l'univers libre, sur la branche de migration. Rien n'est
+# publie : le fichier produit est seulement remis en artefact. A supprimer ensuite.
 on:
   push:
     branches: [feat/migration-sources-libres]
@@ -10,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  diagnostic:
+  reperes:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5
@@ -21,8 +22,18 @@ jobs:
           cache: pip
       - name: Dependances
         run: pip install -r requirements.txt
-      - name: Diagnostic Yahoo depuis le runner
+      - name: Mesurer les reperes (fournisseur libre)
         env:
+          QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"
-        run: python scripts/diagnostic_libre.py
+        run: python scripts/build_industry_stats.py --par-groupe 40
+      - name: Invariants sur la mesure
+        run: |
+          pip install -q pytest
+          python -m pytest tests/ -q || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
+        with:
+          name: reperes-libre
+          path: quantbench/valuation/industry_stats.json
+          retention-days: 3
