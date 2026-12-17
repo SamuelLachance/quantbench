@@ -74,7 +74,7 @@ BILAN = {
 _SORTIES = ("capitalExpenditure", "commonDividendsPaid")     # positives a la SEC
 
 
-def _serie(gaap, etiquettes, flux):
+def _serie(gaap, etiquettes, flux, jusqu_a=None, depots=None):
     """{date de cloture: valeur} ; la premiere etiquette renseignee gagne, date par date."""
     out = {}
     for e in etiquettes:
@@ -85,12 +85,16 @@ def _serie(gaap, etiquettes, flux):
             for f in faits:
                 if not str(f.get("form", "")).startswith("10-K") or f.get("val") is None:
                     continue
+                if jusqu_a and f.get("filed", "9999") > jusqu_a:
+                    continue                        # pas encore public a cette date
                 if flux:
                     if not f.get("start"):
                         continue
                     jours = (date.fromisoformat(f["end"]) - date.fromisoformat(f["start"])).days
                     if not 350 <= jours <= 380:
                         continue
+                if depots is not None and f.get("filed"):
+                    depots[f["end"]] = min(f["filed"], depots.get(f["end"], "9999"))
                 # Un chiffre retraite depuis remplace l'ancien : dernier depot.
                 if f["end"] not in vus or f.get("filed", "") >= vus[f["end"]][0]:
                     vus[f["end"]] = (f.get("filed", ""), float(f["val"]))
@@ -99,11 +103,16 @@ def _serie(gaap, etiquettes, flux):
     return out
 
 
-def etats_depuis_faits(faits):
-    """{income, balance, cashflow} indexes par annee de cloture, en dollars."""
+def etats_depuis_faits(faits, jusqu_a=None):
+    """{income, balance, cashflow} indexes par annee de cloture, en dollars.
+
+    `jusqu_a` ne lit que les depots faits a cette date : les comptes tels qu'ils etaient
+    connus, sans les retraitements ulterieurs."""
     gaap = (faits.get("facts") or {}).get("us-gaap") or {}
-    s = {k: {c: _serie(gaap, e, True) for c, e in m.items()} for k, m in FLUX.items()}
-    s["balance"] = {c: _serie(gaap, e, False) for c, e in BILAN.items()}
+    depots = {}
+    s = {k: {c: _serie(gaap, e, True, jusqu_a, depots if c == "netIncome" else None)
+             for c, e in m.items()} for k, m in FLUX.items()}
+    s["balance"] = {c: _serie(gaap, e, False, jusqu_a) for c, e in BILAN.items()}
     # Une cloture annuelle porte A LA FOIS un resultat annuel et un bilan : les bilans
     # trimestriels repris dans un 10-K n'en sont pas.
     fins = sorted(set(s["income"]["netIncome"]) & set(s["balance"]["totalAssets"]),
@@ -115,7 +124,8 @@ def etats_depuis_faits(faits):
             continue
         for k in out:
             ligne = {c: v[fin] for c, v in s[k].items() if fin in v}
-            ligne.update(fiscalYear=str(an), date=fin, reportedCurrency="USD")
+            ligne.update(fiscalYear=str(an), date=fin, reportedCurrency="USD",
+                         filingDate=depots.get(fin))
             out[k][an] = ligne
         b = out["balance"][an]
         if "totalLiabilities" not in b and "totalStockholdersEquity" in b:
@@ -154,8 +164,11 @@ def completer(entree, sec, limite=6, tolerance=0.05):
     return entree
 
 
-def construire(sortie, archive="companyfacts.zip"):
-    """Telecharge l'archive et ecrit {ticker Yahoo: etats} pour les deposants 10-K."""
+def construire(sortie, archive="companyfacts.zip", jusqu_a=None, en_plus=None):
+    """Telecharge l'archive et ecrit {ticker Yahoo: {cik, etats}}.
+
+    `en_plus` {ticker: cik} ajoute des societes absentes de la liste courante : les
+    radiees, dont la SEC conserve les comptes."""
     r = requests.get(TICKERS, headers=edgar._UA, timeout=60)
     r.raise_for_status()
     j = r.json()
@@ -163,6 +176,9 @@ def construire(sortie, archive="companyfacts.zip"):
     par_cik = {}
     for x in j["data"]:
         par_cik.setdefault(int(x[i]), []).append(str(x[t]).replace(".", "-"))
+    for ticker, cik in (en_plus or {}).items():
+        if ticker not in par_cik.setdefault(int(cik), []):
+            par_cik[int(cik)].append(ticker)
     with requests.get(ARCHIVE, headers=edgar._UA, stream=True, timeout=600) as r:
         r.raise_for_status()
         with open(archive, "wb") as f:
@@ -173,14 +189,12 @@ def construire(sortie, archive="companyfacts.zip"):
         noms = set(z.namelist())
         for cik, tickers in par_cik.items():
             nom = f"CIK{cik:010d}.json"
-            if nom not in noms:
-                continue
-            e = etats_depuis_faits(json.loads(z.read(nom)))
+            e = (etats_depuis_faits(json.loads(z.read(nom)), jusqu_a) if nom in noms
+                 else {"income": {}, "balance": {}, "cashflow": {}})
             n = len(e["income"])
             profondeur[n] = profondeur.get(n, 0) + 1
-            if n:
-                for s in tickers:
-                    out[s] = {"cik": cik, **e}
+            for s in tickers:                  # le CIK sert aux liens, meme sans 10-K
+                out[s] = {"cik": cik, **e}
     with open(sortie, "w", encoding="utf-8") as f:
         json.dump(out, f)
     print(f"SEC : {len(out)} tickers ; societes par nombre d'exercices "

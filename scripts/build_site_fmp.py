@@ -629,6 +629,10 @@ def build_one(symbol, sr, with_news=True, with_pdf=True):
             "price", "market_cap", "shares", "beta", "revenue", "ebit", "net_income",
             "total_debt", "cash", "book_equity", "operating_margin", "roe")},
         "risque": risque,
+        # D'ou viennent les comptes, et jusqu'ou ils remontent : la fiche l'affiche.
+        "source_comptes": ("Yahoo et SEC" if any(
+            l.get("source") == "SEC" for l in entry["income"].values()) else "Yahoo"),
+        "date_comptes": fund.get("date_des_comptes"),
         "forensics": forensic, "statements": _statements(F), "news": news,
         "projection": proj, "methodologie": methodo,
         "reparations_donnees": reparations,

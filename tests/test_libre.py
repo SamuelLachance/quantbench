@@ -78,7 +78,8 @@ def test_radiees_societe_vraiment_disparue_seulement(monkeypatch):
     r = libre.societes_radiees("2024-12-01", "2026-01-01")
     # Vivante reste cotee (VIV) : ni elle ni ses lignes ne sont radiees.
     assert set(r) == {"EXH", "BRK-B"}, r
-    assert r["EXH"] == {"date": "2025-03-14", "exchange": "NASDAQ", "name": "Example Holdings Corp"}
+    assert r["EXH"] == {"date": "2025-03-14", "exchange": "NASDAQ", "cik": 1234567,
+                        "name": "Example Holdings Corp"}
     assert r["BRK-B"]["exchange"] == "NYSE"
 
 
@@ -249,7 +250,7 @@ def test_les_cours_se_lisent_par_lots(yahoo):
     yahoo[0].append(_Rep(200, {f"T{i}": {"timestamp": [86400, 172800], "close": [1.0, None]}
                                for i in range(45)}))
     libre.precharger_cours([f"T{i}" for i in range(45)])
-    assert len(yahoo[1]) == 3
+    assert len(yahoo[1]) == 4                            # un temoin, puis trois lots
     assert max(len(p["symbols"].split(",")) for p in yahoo[1]) == 20
     assert libre.history_closes("T3") == [1.0]
 
@@ -315,3 +316,40 @@ def test_l_archive_sec_complete_sans_remplacer():
     cad = yahoo()
     cad["income"][2025]["reportedCurrency"] = "CAD"
     assert len(sec_bloc.completer(cad, sec)["income"]) == 4
+
+
+def test_les_seances_sans_echange_gardent_leur_place():
+    serie = [{"date": "2026-01-02", "close": 5.0}, {"date": "2026-01-07", "close": 6.0}]
+    jours = ["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08"]
+    assert [x["close"] for x in libre._sans_trou(serie, jours)] == [5.0, 5.0, 5.0, 6.0, 6.0]
+    assert libre._sans_trou([], jours) == []             # jamais cote : toujours rien
+
+
+def test_les_comptes_d_epoque_ignorent_les_depots_ulterieurs():
+    from quantbench.data import sec_bloc
+    e = sec_bloc.etats_depuis_faits(_faits(range(2018, 2026)), jusqu_a="2024-12-31")
+    assert max(e["income"]) == 2023                      # 2024 est depose en fevrier 2025
+    assert e["income"][2023]["filingDate"] == "2024-02-01"
+
+
+def test_le_cik_rend_les_liens_sec(yahoo, monkeypatch):
+    yahoo[0].append(_comptes({"2025-12-31": {"OperatingRevenue": 5.0}}))
+    vide = {"cik": 320193, "income": {}, "balance": {}, "cashflow": {}}
+    monkeypatch.setattr(libre, "_etats_sec", lambda: {"AAPL": vide})
+    assert libre.statements("AAPL")["income"][2025]["cik"] == 320193
+
+
+def test_une_radiee_est_notee_sans_cours_et_comptee_perdue(monkeypatch):
+    import valider_les_notes as v
+    from quantbench.data import sec_bloc
+    f = _faits(range(2015, 2026))
+    g = f["facts"]["us-gaap"]
+    g["StockholdersEquity"] = g["Assets"]
+    g["NetCashProvidedByUsedInOperatingActivities"] = g["NetIncomeLoss"]
+    g["WeightedAverageNumberOfDilutedSharesOutstanding"] = g["Revenues"]
+    comptes = {"MORT": sec_bloc.etats_depuis_faits(f, jusqu_a="2024-12-17")}
+    monkeypatch.setattr(v.fmp, "history_ohlcv", lambda *a, **k: pytest.fail("cours demandes"))
+    monkeypatch.setattr(v.fmp, "fx_to_usd", lambda d: 1.0)
+    r = v.evaluer("MORT", {"exchange": "NYSE", "name": "Mort"}, "2024-12-17",
+                  {"MORT": {"date": "2025-06-01"}}, comptes=comptes)
+    assert r and r["issue"] == "radiee" and r["rendement"] == -1.0 and r["grade"]

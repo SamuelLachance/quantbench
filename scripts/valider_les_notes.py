@@ -35,6 +35,7 @@ from __future__ import annotations
 import concurrent.futures as cf
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -131,12 +132,16 @@ def cours_a(serie, jour: str):
 # --------------------------------------------------------------------------- #
 # Une societe
 # --------------------------------------------------------------------------- #
-def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
+def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None, comptes=None):
     """Note reconstituee a `jour_t0`, puis devenir du titre jusqu'a aujourd'hui."""
     try:
-        entry = fmp.statements(sym, limit=14)
+        # Comptes SEC tels que DEPOSES a l'instantane, pour les cotees comme pour les
+        # radiees. Yahoo ne conserve ni les uns ni les autres.
+        entry = (comptes or {}).get(sym)
         if not entry or not entry.get("income"):
             return None
+        date_radiation = str((radiees.get(sym) or {}).get("date") or "")[:10]
+        morte = date_radiation > jour_t0
         # On tire quatorze exercices pour pouvoir en jeter, puis on ne garde que
         # les six derniers DEJA PUBLIES a la date — soit exactement la profondeur
         # dont dispose la production. Sans ce recadrage, une societe de vingt ans
@@ -155,11 +160,11 @@ def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
         # plus-bas traverse entre les deux — plus les volumes des quelques mois
         # precedant l'instantane. Soit environ 31 mois, la ou `days=None`
         # telechargeait cinq ans pour chacune des 1 866 societes.
-        serie = fmp.history_ohlcv(sym, days=SEANCES_NECESSAIRES)
-        if not serie:
-            return None
+        # Aucune source gratuite ne garde les cours d'un titre radie. Sa note se calcule
+        # sans eux, et son issue est connue : perte totale.
+        serie = [] if morte else fmp.history_ohlcv(sym, days=SEANCES_NECESSAIRES)
         p0 = cours_a(serie, jour_t0)
-        if not p0 or not p0.get("close"):
+        if not morte and (not p0 or not p0.get("close")):
             return None
 
         F = fmp.financials_from_fmp(vieux)
@@ -183,7 +188,7 @@ def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
         # capitalisation un milliard de fois trop grande et non convertie — les
         # dimensions de taille et de liquidite de la note s'en trouvaient toutes
         # faussees, et la premiere mesure obtenue ne valait rien.
-        px_brut = float(p0["close"])
+        px_brut = None if morte else float(p0["close"])
         sh = f.get("shares")
         if not sh or sh <= 0:
             return None
@@ -193,8 +198,8 @@ def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
         fxp = fmp.fx_to_usd(devise)
         if fxp is None:
             return None                       # jamais de repli silencieux a 1
-        f["price"] = px_brut * fxp
-        f["market_cap"] = px_brut * fxp * sh / 1e9
+        f["price"] = None if morte else px_brut * fxp
+        f["market_cap"] = None if morte else px_brut * fxp * sh / 1e9
         f["exchange"] = sr_t0.get("exchange")
 
         # LIQUIDITE DE SORTIE A LA DATE DE L'INSTANTANE. Cette dimension entrait
@@ -205,9 +210,9 @@ def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
         # comptes : utiliser les volumes d'aujourd'hui serait un regard sur
         # l'avenir, et un titre devenu illiquide APRES coup passerait pour liquide.
         avant = [x for x in serie if x.get("date") and x["date"][:10] <= jour_t0]
-        vol = fmp.volume_dollars_median(avant)
-        if vol is not None:
-            f["volume_dollars_median"] = vol * fxp
+        # Les volumes d'epoque manquent pour TOUS : la liquidite reste non testee, des
+        # deux cotes, plutot que connue pour les seules survivantes.
+        f["volume_dollars_median"] = None
 
         # LA RECONSTITUTION N'A PAS DE SECONDE SOURCE. La production deduit la base
         # actionnaire du marche (capitalisation / cours) et ne se fie au nombre
@@ -218,13 +223,14 @@ def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
         # Le plafond n'est pas pose : c'est la plus grosse capitalisation REELLEMENT
         # observee dans l'univers d'aujourd'hui. Rien ne peut la depasser d'un ordre
         # de grandeur sans que les deux entrees se contredisent.
-        if plafond_capi and f["market_cap"] > plafond_capi:
+        if plafond_capi and (f["market_cap"] or 0) > plafond_capi:
             return {"ticker": sym, "ecarte": "capitalisation impossible"}
 
-        motifs = valider(f, F, vieux)
-        rep = reparer(sym, f, F, vieux, motifs) if motifs else []
-        if rep:
-            motifs = valider(f, F, vieux)
+        # Pas de reparation ici : elle lirait les trimestres d'AUJOURD'HUI. Et le cours
+        # absent d'une radiee n'est pas un doute sur ses comptes.
+        rep = []
+        motifs = [m for m in valider(f, F, vieux)
+                  if not (morte and ("capitalisation" in m or "cours" in m))]
         n = noter(f, F, motifs, rep)
         grade = n.get("grade")
         if not grade:
@@ -246,8 +252,7 @@ def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
             pass
 
         # --- Devenir ---------------------------------------------------------
-        radiee = (radiees.get(sym) or {}).get("date")
-        if radiee and str(radiee)[:10] > jour_t0:
+        if morte:
             # Radiee APRES l'instantane : perte totale. C'est l'evenement meme que
             # la note pretend annoncer, et celui que le screener d'aujourd'hui a
             # efface. L'omettre reviendrait a noter un test sur ses seuls reussites.
@@ -265,7 +270,7 @@ def evaluer(sym, sr, jour_t0: str, radiees: dict, plafond_capi=None):
         # PERTE ENCOURUE, pas seulement du point d'arrivee.
         apres = [x["close"] for x in serie
                  if x.get("date") and x["date"][:10] > jour_t0 and x.get("close")]
-        creux = (min(apres) / px_brut - 1.0) if apres else rendement
+        creux = (min(apres) / px_brut - 1.0) if apres and px_brut else rendement
 
         # Le rang de CHAQUE dimension, pour savoir laquelle porte le signal. La
         # note les pese uniformement faute d'avoir jamais pu mesurer leur pouvoir
@@ -483,11 +488,28 @@ def main(horizon=24, echantillon=900, workers=14, graine=20260730):
                 and not fmp._is_preferred(s, d.get("name"))}
     print(f"  dont radiees depuis l'instantane (hors derives) : {len(apres_t0)}")
 
+    # Les comptes d'epoque viennent de la SEC : la mesure porte donc sur les societes
+    # qui y deposent un 10-K, cotees et radiees, et ne dit rien des autres.
+    import tempfile
+    from quantbench.data import sec_bloc
+    with tempfile.TemporaryDirectory() as d:
+        chemin = os.path.join(d, "etats.json")
+        sec_bloc.construire(chemin, os.path.join(d, "archive.zip"), jusqu_a=jour_t0,
+                            en_plus={s: r["cik"] for s, r in apres_t0.items()})
+        with open(chemin, encoding="utf-8") as fh:
+            comptes = {s: {k: {int(a): l for a, l in e[k].items()}
+                           for k in ("income", "balance", "cashflow")}
+                       for s, e in json.load(fh).items() if len(e["income"]) >= 2}
+    uni = {s: r for s, r in uni.items() if s in comptes}
+    apres_t0 = {s: r for s, r in apres_t0.items() if s in comptes}
+    print(f"  deposants 10-K a l'instantane : {len(uni)} cotes, {len(apres_t0)} radies")
     random.seed(graine)
     vivantes = random.sample(sorted(uni), min(echantillon, len(uni)))
+    # MEME taux de sondage des deux cotes : un echantillon qui prendrait toutes les
+    # radiees et une cotee sur quatre fabriquerait le taux d'effondrement.
     mortes = sorted(apres_t0)
-    if len(mortes) > echantillon // 3:
-        mortes = random.sample(mortes, echantillon // 3)
+    mortes = random.sample(mortes, round(len(mortes) * len(vivantes) / max(len(uni), 1)))
+    fmp.precharger_cours(vivantes, "5y")
     # Une societe radiee n'est plus dans le screener : on lui fabrique la fiche
     # minimale dont la note a besoin (place de cotation inconnue -> non renseignee).
     cibles = ([(s, uni[s]) for s in vivantes]
@@ -505,7 +527,7 @@ def main(horizon=24, echantillon=900, workers=14, graine=20260730):
 
     res, ecartes = [], 0
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(evaluer, s, sr, jour_t0, radiees, plafond_capi)
+        futs = [ex.submit(evaluer, s, sr, jour_t0, radiees, plafond_capi, comptes)
                 for s, sr in cibles]
         for i, fut in enumerate(cf.as_completed(futs), 1):
             r = fut.result()

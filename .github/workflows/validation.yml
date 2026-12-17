@@ -51,6 +51,7 @@ jobs:
 
       - name: Confronter la note aux faits
         env:
+          QUANTBENCH_SEC_UA: ${{ secrets.QUANTBENCH_SEC_UA }}
           PYTHONPATH: ${{ github.workspace }}
           PYTHONUNBUFFERED: "1"
           # Les entrees passent par l'ENVIRONNEMENT, jamais par `${{ }}` dans un

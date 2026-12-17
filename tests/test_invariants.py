@@ -2841,8 +2841,8 @@ def test_une_radiation_vaut_exactement_moins_cent_pour_cent():
     src = inspect.getsource(v.evaluer)
     assert 'rendement, issue = -1.0, "radiee"' in src, \
         "une radiation ne vaut plus une perte totale"
-    assert 'radiee = (radiees.get(sym) or {}).get("date")' in src
-    assert 'str(radiee)[:10] > jour_t0' in src, \
+    assert 'date_radiation = str((radiees.get(sym) or {}).get("date")' in src
+    assert "morte = date_radiation > jour_t0" in src, \
         "une radiation ANTERIEURE a l'instantane serait comptee comme une perte"
     assert '"effondre": bool(rendement <= SEUIL_EFFONDREMENT)' in src
 

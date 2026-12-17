@@ -125,7 +125,7 @@ function detailRisque(r){
         ne dit ce qu’est une <em>bonne</em> couverture d’intérêts. Chaque signal est
         converti en rang contre une table mesurée sur ${
           r.calibrage?'une population de référence datée':'une population de référence'} —
-        sociétés d’au moins six exercices, sans réparation de données, dont le bilan
+        sociétés d’au moins quatre exercices, sans réparation de données, dont le bilan
         équilibre.</p>
         <p><strong>La table est figée.</strong> Sans cela la note ne serait qu’un
         classement : dans une crise où toutes les couvertures s’effondrent ensemble,
@@ -291,7 +291,7 @@ function render(d){
       </div>
     </div>
 
-    <div class="card span2"><h2>États financiers <span class="sub">${((d.statements&&d.statements.years)||[]).length||'—'} exercices, SEC</span></h2>
+    <div class="card span2"><h2>États financiers <span class="sub">${((d.statements&&d.statements.years)||[]).length||'—'} exercices · ${d.source_comptes||'source non précisée'}${d.date_comptes?' · clos le '+d.date_comptes:''}</span></h2>
       ${stmtTable(d.statements)}
       <div class="mini" style="margin-top:10px">
         ${d.ars_pdf_url?`<a href="${d.ars_pdf_url}" target="_blank" rel="noopener">📕 Rapport annuel officiel — PDF</a> · `:''}

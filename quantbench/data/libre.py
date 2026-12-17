@@ -376,7 +376,7 @@ def societes_radiees(debut=None, fin=None):
             bourse = _BOURSES_SEC.get(place)
             sym = symbole_yahoo(ticker, bourse) if (bourse and ticker) else None
             if sym and not _fmp._PREF_TICKER.search(sym):
-                out.setdefault(sym, {"date": avis["date"], "exchange": bourse,
+                out.setdefault(sym, {"date": avis["date"], "exchange": bourse, "cik": cik,
                                      "name": avis["nom"]})
     return out
 
@@ -570,7 +570,11 @@ def statements(symbol, limit=6):
     echoue ; un vide rendu ici est une absence constatee."""
     out = _etats(symbol, limit)
     sec = _etats_sec().get(symbol)
-    return sec_bloc.completer(out, sec, limit) if sec else out
+    if sec:
+        sec_bloc.completer(out, sec, limit)
+        for row in out["income"].values():
+            row["cik"] = sec["cik"]                     # liens vers les rapports SEC
+    return out
 
 
 @functools.lru_cache(maxsize=1)
@@ -581,8 +585,9 @@ def _etats_sec():
         return {}
     with open(chemin, encoding="utf-8") as f:
         brut = json.load(f)
-    return {t: {k: {int(a): l for a, l in e[k].items()}
-                for k in ("income", "balance", "cashflow")} for t, e in brut.items()}
+    return {t: {"cik": e["cik"], **{k: {int(a): l for a, l in e[k].items()}
+                                    for k in ("income", "balance", "cashflow")}}
+            for t, e in brut.items()}
 
 
 def trimestres(symbol, limit=4):
@@ -701,11 +706,43 @@ def profile(symbol):
 _SPARK = "https://query1.finance.yahoo.com/v8/finance/spark"
 _LOT_SPARK = 20              # au-dela, Yahoo repond 400
 _COURS = {}
+_JOURS_DE_BOURSE = {}        # region -> seances, lues sur un titre echange chaque jour
+_TEMOINS = {"us": "AAPL", "ca": "RY.TO"}
+
+
+def _region(symbole):
+    return "ca" if symbole.endswith((".TO", ".V")) else "us"
+
+
+def _sans_trou(serie, jours):
+    """Reporte le dernier cours sur les seances sans echange.
+
+    Yahoo ne rend que les jours de transaction : un titre de gre a gre echange un jour
+    sur quatre n'avait plus deux cents cours, et perdait son signal court terme."""
+    if not serie or not jours:
+        return serie
+    par_jour, out, dernier = {x["date"]: x["close"] for x in serie}, [], None
+    for j in sorted(set(jours) | set(par_jour)):
+        dernier = par_jour.get(j, dernier)
+        if dernier:
+            out.append({"date": j, "close": dernier, "volume": None})
+    return out
+
+
+def _jour(horodatage):
+    return _dt.datetime.fromtimestamp(horodatage, _dt.timezone.utc).date().isoformat()
 
 
 def precharger_cours(symboles, rng="2y"):
     """Clotures quotidiennes par lots : mille appels pour l'univers au lieu de vingt mille."""
     reste = [s for s in symboles if s not in _COURS]
+    for r in {_region(s) for s in reste} - set(_JOURS_DE_BOURSE):
+        try:
+            j = _lire("cours", _SPARK, {"symbols": _TEMOINS[r], "range": rng,
+                                        "interval": "1d"})
+            _JOURS_DE_BOURSE[r] = [_jour(t) for t in j[_TEMOINS[r]]["timestamp"]]
+        except (FournisseurInjoignable, KeyError, TypeError):
+            pass                           # sans calendrier, la serie reste telle quelle
     for i in range(0, len(reste), _LOT_SPARK):
         lot = reste[i:i + _LOT_SPARK]
         try:
@@ -715,10 +752,10 @@ def precharger_cours(symboles, rng="2y"):
             continue                       # absent de _COURS : « non recupere », jamais vide
         for s in lot:
             x = j.get(s) or {}
-            _COURS[s] = [
-                {"date": _dt.datetime.fromtimestamp(t, _dt.timezone.utc).date().isoformat(),
-                 "close": c, "volume": None}
-                for t, c in zip(x.get("timestamp") or [], x.get("close") or []) if c]
+            _COURS[s] = _sans_trou(
+                [{"date": _jour(t), "close": c, "volume": None}
+                 for t, c in zip(x.get("timestamp") or [], x.get("close") or []) if c],
+                _JOURS_DE_BOURSE.get(_region(s)))
 
 
 def cours_non_recuperes(symbole):

@@ -52,7 +52,7 @@ bêta désendetté, marge, ventes sur capital, ROIC et taux de récupération pa
 (`scripts/build_risk_stats.py`). Un test refuse l'introduction d'une constante qui
 dirait ce qu'est une *bonne* couverture d'intérêts.
 
-**Toute correction se termine par un test.** La suite encode **325 invariants** —
+**Toute correction se termine par un test.** La suite encode **329 invariants** —
 361 cas de test une fois les paramétrages développés — chacun correspondant à un
 défaut réellement observé en production : `test_invariants.py` pour le moteur,
 `test_donnees_universal.py` pour la couche de données, `test_dcf.py` et
@@ -99,7 +99,7 @@ scripts/      build_site_fmp.py     build quotidien, 5 shards parallèles
               check_build.py        garde-fou qui BLOQUE un déploiement défectueux
               mesurer_les_notes.py  juge la note de risque contre les faits
 app/          index.html · stock.html · screener.html · shortterm.html
-tests/        325 invariants hors ligne, 426 cas (invariants, données, DCF, éval., fournisseur libre)
+tests/        329 invariants hors ligne, 430 cas (invariants, données, DCF, éval., fournisseur libre)
 ```
 
 ## Lancement
@@ -109,17 +109,17 @@ pip install -r requirements.txt
 python -m pytest tests/ -q
 ```
 
-Construire le site (clé FMP requise) :
+Construire le site (aucune clé, aucun abonnement) :
 
 ```bash
-FMP_API_KEY=... python scripts/build_site_fmp.py --limit 200
+python scripts/build_site_fmp.py --limit 200
 ```
 
 Recalibrer les repères sectoriels et les quantiles de risque :
 
 ```bash
-FMP_API_KEY=... python scripts/build_industry_stats.py
-FMP_API_KEY=... python scripts/build_risk_stats.py --limite 3000
+python scripts/build_industry_stats.py
+python scripts/build_risk_stats.py --limite 3000
 ```
 
 Servir le site :
@@ -127,6 +127,21 @@ Servir le site :
 ```bash
 python -m http.server 8765 --directory app
 ```
+
+## Les données : gratuites, et ce que cela coûte
+
+| donnée | source |
+|---|---|
+| univers, capitalisations, volumes, industries | screener de Yahoo Finance |
+| quatre derniers exercices, profil, cours, nouvelles | Yahoo Finance |
+| exercices antérieurs des déposants 10-K, rapports, radiations | SEC EDGAR |
+
+Aucune n'est payante. Yahoo n'est pas une source officielle : elle peut couper l'accès ou
+changer de format sans préavis. Le code distingue donc une **panne** d'une **absence de
+comptes**, et refuse de publier un univers amputé ; le site garde alors son dernier build.
+
+Hors déposants 10-K, quatre exercices seulement sont disponibles. Chaque fiche affiche le
+nombre d'exercices, leur source et leur date de clôture.
 
 ## Ce que le modèle ne sait pas, et le dit
 
